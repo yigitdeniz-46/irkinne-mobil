@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0d0e11">
-<meta name="irkinne-derleme" content="sha256:ada46aecb00ad668">
+<meta name="irkinne-derleme" content="sha256:c011d4d011989e6a">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="simge-192.png">
 <link rel="apple-touch-icon" href="simge-192.png">
@@ -158,6 +158,7 @@ const {fromBase64, toBase64, keyFromText} = __m["app/mobil/kutu.mjs"];
 
 
 const encoder = new TextEncoder();
+const pinContext = encoder.encode('irkinne.telefon.eslesme/3');
 const context = encoder.encode('irkinne.telefon.eslesme/2');
 
 function validPair(value) {
@@ -172,38 +173,72 @@ async function passwordKey(password, salt) {
     material, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
 }
 
-async function protect(pair, password) {
-  const value = validPair(pair);
-  if (!value || password.trim().length < 12) throw new Error('Geçersiz eşleştirme veya parola.');
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await passwordKey(password, salt);
-  const data = await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: context}, key,
-    encoder.encode(JSON.stringify(value)));
-  return JSON.stringify({v: 2, salt: toBase64(salt), iv: toBase64(iv), data: toBase64(new Uint8Array(data))});
+// Telefonun tarayıcısına özel anahtar dışa aktarılamaz. Eşleştirme metni tek başına yeterli olmaz.
+async function deviceKey(storage, create) {
+  const candidate = create ? await crypto.subtle.generateKey({name: 'HMAC', hash: 'SHA-256'}, false, ['sign']) : null;
+  return new Promise((resolve, reject) => {
+    const request = storage.open('irkinne-telefon-kilit', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('keys');
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error('Tarayıcı deposu meşgul.'));
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('keys', create ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('keys');
+      const get = store.get('pin-v3');
+      let key;
+      get.onsuccess = () => {
+        key = get.result ?? candidate;
+        if (!get.result && candidate) store.add(candidate, 'pin-v3');
+      };
+      tx.oncomplete = () => {
+        db.close();
+        if (key) resolve(key);
+        else reject(new Error('Bu tarayıcıda anahtar bulunamadı.'));
+      };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
 }
 
-async function unlock(raw, password) {
+async function pinSecret(pin, device) {
+  if (typeof pin !== 'string' || !/^[0-9]{4}$/.test(pin) || !device) throw new Error('4 rakam gir.');
+  const signature = await crypto.subtle.sign('HMAC', device, encoder.encode('irkinne.telefon/3/' + pin));
+  return toBase64(new Uint8Array(signature));
+}
+
+async function protect(pair, pin, device) {
+  const value = validPair(pair);
+  if (!value) throw new Error('Geçersiz eşleştirme veya parola.');
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await passwordKey(await pinSecret(pin, device), salt);
+  const data = await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: pinContext}, key,
+    encoder.encode(JSON.stringify(value)));
+  return JSON.stringify({v: 3, salt: toBase64(salt), iv: toBase64(iv), data: toBase64(new Uint8Array(data))});
+}
+
+async function unlock(raw, password, device) {
   if (!raw || raw.length > 1024) throw new Error('Geçersiz kayıt.');
   const value = JSON.parse(raw);
   const salt = fromBase64(value.salt), iv = fromBase64(value.iv);
-  if (value.v !== 2 || salt.length !== 16 || iv.length !== 12) throw new Error('Geçersiz kayıt.');
-  const key = await passwordKey(password, salt);
-  const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv, additionalData: context}, key, fromBase64(value.data));
+  if (value.v !== (device ? 3 : 2) || salt.length !== 16 || iv.length !== 12) throw new Error('Geçersiz kayıt.');
+  const key = await passwordKey(device ? await pinSecret(password, device) : password, salt);
+  const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv, additionalData: device ? pinContext : context}, key, fromBase64(value.data));
   const pair = validPair(JSON.parse(new TextDecoder().decode(plain)));
   if (!pair) throw new Error('Geçersiz eşleştirme.');
   return pair;
 }
 
-return Object.freeze({validPair, protect, unlock});
+return Object.freeze({validPair, deviceKey, protect, unlock});
 })();
 // ── app/telefon/telefon.mjs
 __m["app/telefon/telefon.mjs"] = (() => {
 const {sealBox, openBox, keyFromText, toBase64} = __m["app/mobil/kutu.mjs"];
-const {validPair, protect, unlock} = __m["app/telefon/kilit.mjs"];
+const {validPair, protect, unlock, deviceKey} = __m["app/telefon/kilit.mjs"];
 // IRKINNE telefon ekranı (PART 08). GitHub Pages'te durur; içinde veri yoktur.
 // Eşleştirme: bilgisayardaki QR bağlantısı #k=<kutu anahtarı>&t=<GitHub anahtarı> taşır; parça sunucuya gitmez,
-// adres çubuğundan silinir ve yalnız parola ile şifrelenerek saklanır. Veri yalnız gizli "irkinne-kutu" deposundan gelir ve oraya gider,
+// adres çubuğundan silinir ve açılış kodu ve tarayıcı anahtarı ile şifrelenerek saklanır. Veri yalnız gizli "irkinne-kutu" deposundan gelir ve oraya gider,
 // iki yönde de kutu.mjs ile kilitli. Kullanıcı metni her zaman textContent ile yazılır.
 
 
@@ -265,7 +300,7 @@ function validSnapshot(s) {
     Array.isArray(s.products) && s.summary && s.lists && typeof s.at === 'string';
 }
 
-function baslat(doc, win) {
+function baslat(doc, win, getDeviceKey = deviceKey) {
   const el = (tag, props = {}, ...kids) => {
     const node = doc.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -299,85 +334,80 @@ function baslat(doc, win) {
       'Bilgisayarda IRKINNE OS → Ayarlar → Telefon eşitleme → QR kodunu göster ve kamerayla okut.');
   }
   hash = '';
+  let oldRecord = saved?.v === 2;
+  let legacy = !pending && oldRecord;
   saved = null;
-  let session, timer, deadline, attempt = 0;
-  const idle = 5 * 60 * 1000;
+  let session, attempt = 0;
   function lock() {
     attempt++;
-    win.clearTimeout(timer);
     session?.abort();
     session = null;
     pending = null;
-    if (raw) promptPassword();
+    legacy = oldRecord;
+    if (raw) promptCode();
     else message('Eşleştirme tamamlanmadı. Bilgisayardaki QR kodunu yeniden okut.');
-  }
-  function expired() {
-    if (Date.now() < deadline) return false;
-    lock();
-    return true;
-  }
-  function resetTimer() {
-    win.clearTimeout(timer);
-    deadline = Date.now() + idle;
-    timer = win.setTimeout(lock, idle);
-  }
-  for (const event of ['pointerdown', 'keydown', 'input', 'scroll']) {
-    doc.addEventListener(event, () => { if ((session || pending) && !expired()) resetTimer(); }, true);
   }
   win.addEventListener('pagehide', lock);
   win.addEventListener('storage', e => { if (e.key === PAIR_KEY || e.key === null) { lock(); win.location.reload(); } });
-  function promptPassword() {
+  function promptCode() {
     const setup = !!pending;
-    const field = () => el('input', {type: 'password', autocomplete: setup ? 'new-password' : 'current-password', required: true, maxlength: 256});
+    const field = () => el('input', {type: 'password', autocomplete: 'off', required: true,
+      ...(legacy ? {maxlength: 256} : {inputmode: 'numeric', pattern: '[0-9]{4}', minlength: 4, maxlength: 4})});
     const pass = field(), repeat = field(), error = el('p', {role: 'alert'});
-    const button = el('button', {type: 'submit', text: setup ? 'Parolayı kaydet' : 'Kilidi aç'});
+    const button = el('button', {type: 'submit', text: legacy ? 'Devam et' : setup ? 'Kodu kaydet' : 'Kilidi aç'});
     async function submit(e) {
       e.preventDefault();
-      if (button.disabled || (setup && expired())) return;
-      if (setup && pass.value.trim().length < 12) { error.textContent = 'En az 12 karakter kullan.'; return; }
-      if (setup && pass.value !== repeat.value) { error.textContent = 'Parolalar aynı değil.'; return; }
+      if (button.disabled) return;
+      if (!legacy && !/^[0-9]{4}$/.test(pass.value)) { error.textContent = 'Tam 4 rakam gir.'; return; }
+      if (setup && pass.value !== repeat.value) { error.textContent = 'Kodlar aynı değil.'; return; }
       button.disabled = true;
       const id = ++attempt;
-      const password = pass.value;
+      const code = pass.value;
       pass.value = repeat.value = '';
       error.textContent = 'Kontrol ediliyor…';
       let pair;
       try {
-        pair = setup ? pending : await unlock(raw, password);
-        const encrypted = setup ? await protect(pair, password) : raw;
-        if (attempt !== id || (setup && expired())) return;
+        if (legacy) {
+          const previous = await unlock(raw, code);
+          if (attempt !== id) return;
+          pending = previous;
+          legacy = false;
+          promptCode();
+          return;
+        }
+        const device = await getDeviceKey(win.indexedDB, setup);
+        if (attempt !== id) return;
+        pair = setup ? pending : await unlock(raw, code, device);
+        const encrypted = setup ? await protect(pair, code, device) : raw;
+        if (attempt !== id) return;
         if (win.localStorage.getItem(PAIR_KEY) !== raw) throw new Error();
         if (setup) win.localStorage.setItem(PAIR_KEY, encrypted);
         raw = encrypted;
+        oldRecord = false;
       } catch {
         button.disabled = false;
         error.textContent = setup ? 'Kaydedilemedi. Tarayıcı depolamasını kontrol et ve tekrar dene.' :
-          'Parola yanlış veya kayıt bozuk. Tekrar dene ya da bilgisayardaki QR kodunu yeniden okut.';
+          legacy ? 'Eski parola yanlış veya kayıt bozuk.' : 'Kod yanlış veya kayıt açılamadı. Tekrar dene ya da bilgisayardaki QR kodunu yeniden okut.';
         return;
       }
       pending = null;
       session = new AbortController();
-      resetTimer();
-      runPhone(doc, win, el, root, lock, expired, pair, setup, session.signal);
+      runPhone(doc, win, el, root, lock, pair, setup, session.signal);
     }
     root.replaceChildren(el('main', {}, el('div', {class: 'kutu'},
-      el('h2', {text: setup ? 'IRKINNE · Telefon parolası oluştur' : 'IRKINNE · Telefon kilitli'}),
-      el('p', {text: setup ? 'En az 12 karakter seç. Kaydetmeden çıkarsan kodu yeniden okutman gerekebilir.' :
-        'Parolanı unuttuysan bilgisayardaki QR kodunu yeniden okut.'}),
-      el('form', {class: 'form', onsubmit: submit}, el('label', {}, 'Parola', pass),
-        setup ? el('label', {}, 'Parola tekrar', repeat) : null, error, button))));
-    if (setup) resetTimer();
+      el('h2', {text: legacy ? 'IRKINNE · Açılış koduna geç' : setup ? 'IRKINNE · Açılış kodu oluştur' : 'IRKINNE · Telefon kilitli'}),
+      el('p', {text: legacy ? 'Mevcut parolanı bir kez gir. Ardından 4 rakamlı kodunu belirle. Parolanı unuttuysan bilgisayardaki QR kodunu yeniden okut.' :
+        setup ? 'Uygulamayı açarken kullanacağın 4 rakamı seç.' : 'Kodunu unuttuysan bilgisayardaki QR kodunu yeniden okut.'}),
+      el('form', {class: 'form', onsubmit: submit}, el('label', {}, legacy ? 'Mevcut parola' : '4 haneli PIN', pass),
+        setup ? el('label', {}, 'Kodu tekrar gir', repeat) : null, error, button))));
   }
-  doc.addEventListener('visibilitychange', () => {
-    if (doc.visibilityState === 'visible' && (session || pending)) expired();
-  });
-  promptPassword();
+  promptCode();
   if (win.navigator.serviceWorker && win.location.protocol === 'https:') win.navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-function runPhone(doc, win, el, root, lock, expired, pair, fresh, signal) {
+function runPhone(doc, win, el, root, lock, pair, fresh, signal) {
   const key = keyFromText(pair.k);
-  const active = () => !signal.aborted && !expired();
+  const active = () => !signal.aborted;
   const store = win.localStorage;
   const read = k => { try { return store.getItem(k); } catch { return null; } };
   const write = (k, v) => { try { store.setItem(k, v); return true; } catch { return false; } };
