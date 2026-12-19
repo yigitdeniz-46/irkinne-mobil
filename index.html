@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.github.com; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d0e11">
+<meta name="irkinne-derleme" content="sha256:372a8910f1db3710">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="simge-192.png">
+<link rel="apple-touch-icon" href="simge-192.png">
+<title>IRKINNE</title>
+<style>
+:root{--bg:#0d0e11;--paper:#15171c;--raised:#1c1f26;--line:rgba(255,255,255,.08);--ink:#eceef2;--muted:#8d93a1;
+  --accent:#e0465c;--accent-soft:rgba(224,70,92,.14);--red:#ff6b7f;--good:#5fd39a;--warn:#f5b85a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:640px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 14px 40px}
+.ust{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin-bottom:8px}
+.ust .tam{flex-basis:100%;margin:0}
+.marka{display:flex;align-items:center;gap:10px}
+.marka strong{letter-spacing:.12em}
+.logo{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;font-weight:800;color:#fff;background:var(--accent)}
+.sekmeler{display:flex;gap:6px;margin:10px 0 14px;position:sticky;top:0;background:var(--bg);padding:6px 0;z-index:2}
+.sekmeler button{flex:1;padding:10px 6px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--muted);font:inherit;font-weight:600}
+.sekmeler button.secili{background:var(--accent-soft);color:var(--ink);border-color:var(--accent)}
+.kartlar{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:14px}
+.kart{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.kart span{color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.kart strong{font-size:20px;font-variant-numeric:tabular-nums}
+.kart.kotu strong{color:var(--red)}
+.kutu{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 8px}
+.satir{border-top:1px solid var(--line);padding:10px 0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.satir:first-of-type{border-top:0}
+.satir small{color:var(--muted)}
+.satir.kapandi{opacity:.6}
+.iki{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+a{color:#ff8b9a;font-weight:600;text-decoration:none}
+.soluk{color:var(--muted)}.kirmizi{color:var(--red)!important}
+.uyari{color:var(--warn)}.bilgi{color:var(--good)}
+.dugmeler{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+button,select,input{font:inherit;color:inherit}
+button{padding:10px 14px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600}
+button.ikincil{background:var(--raised);color:var(--ink);border:1px solid var(--line)}
+button.kucuk{padding:6px 10px;font-size:13px}
+button:disabled{opacity:.5}
+.yenile{width:44px;height:40px;padding:0;font-size:20px;background:var(--raised);border:1px solid var(--line)}
+select,input{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--raised)}
+.dugmeler select{flex:1;min-width:150px;width:auto}
+.form{display:flex;flex-direction:column;gap:12px}
+.form label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:14px}
+.form label.secim{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:15px}
+.form label.secim input{width:20px;height:20px}
+.form fieldset{border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.form legend{color:var(--muted);font-size:14px}
+.gizli{display:none!important}
+footer{margin-top:24px;text-align:center}
+</style>
+</head>
+<body>
+<div id="uygulama"><noscript>IRKINNE telefon ekranı için JavaScript gerekir.</noscript></div>
+<script>
+"use strict";
+const __m = Object.create(null);
+// ── app/mobil/kutu.mjs
+__m["app/mobil/kutu.mjs"] = (() => {
+
+// Telefon eşitleme kutusu: bilgisayar ile telefon arasında giden her dosya burada kilitlenir ve açılır.
+// AES-GCM 256, rastgele 32 baytlık anahtar yalnız iki cihazda durur; kutu (gizli GitHub deposu) içeriği okuyamaz.
+// Dosya türü (durum / degisiklik) ek veri olarak bağlanır: biri ötekinin yerine konamaz. Yalnız WebCrypto; ağ ve DOM yok.
+// Masaüstü uygulaması ve telefon ekranı aynı dosyayı kullanır.
+
+const BOX_SCHEMA = 'irkinne.kutu';
+const BOX_KINDS = Object.freeze(['durum', 'degisiklik']);
+const MAX_BOX_TEXT = 1024 * 1024;
+
+function subtle() {
+  const c = globalThis.crypto;
+  if (!c || !c.subtle || typeof c.getRandomValues !== 'function') throw new Error('Bu cihazda şifreleme kullanılamıyor.');
+  return c;
+}
+
+function toBase64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function fromBase64(text) {
+  if (typeof text !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) throw new Error('Kutu dosyası bozuk.');
+  const s = atob(text);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+// Eşleştirme bağlantısındaki anahtar: base64url, dolgusuz, tam 43 karakter (32 bayt).
+function keyToText(key) {
+  if (!(key instanceof Uint8Array) || key.length !== 32) throw new Error('Kutu anahtarı geçersiz.');
+  return toBase64(key).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function keyFromText(text) {
+  if (typeof text !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(text)) throw new Error('Kutu anahtarı geçersiz.');
+  const key = fromBase64(text.replace(/-/g, '+').replace(/_/g, '/') + '=');
+  if (key.length !== 32) throw new Error('Kutu anahtarı geçersiz.');
+  return key;
+}
+
+function newBoxKey() {
+  return subtle().getRandomValues(new Uint8Array(32));
+}
+
+const aad = kind => new TextEncoder().encode(BOX_SCHEMA + '/1/' + kind);
+const checkKind = kind => { if (!BOX_KINDS.includes(kind)) throw new Error('Kutu dosya türü geçersiz.'); };
+
+async function importKey(key, use) {
+  if (!(key instanceof Uint8Array) || key.length !== 32) throw new Error('Kutu anahtarı geçersiz.');
+  return subtle().subtle.importKey('raw', key, 'AES-GCM', false, [use]);
+}
+
+// value → kutuya yazılacak metin (JSON zarf).
+async function sealBox(value, key, kind) {
+  checkKind(kind);
+  const c = subtle();
+  const iv = c.getRandomValues(new Uint8Array(12));
+  const clear = new TextEncoder().encode(JSON.stringify(value));
+  const data = new Uint8Array(await c.subtle.encrypt({name: 'AES-GCM', iv, additionalData: aad(kind)}, await importKey(key, 'encrypt'), clear));
+  const text = JSON.stringify({schema: BOX_SCHEMA, version: 1, kind, iv: toBase64(iv), data: toBase64(data)});
+  if (text.length > MAX_BOX_TEXT) throw new Error('Kutu dosyası 1 MB sınırını aşıyor.');
+  return text;
+}
+
+// Kutudan okunan metin → değer. Anahtar yanlışsa, dosya değiştirilmişse ya da türü tutmuyorsa hata verir.
+async function openBox(text, key, kind) {
+  checkKind(kind);
+  if (typeof text !== 'string' || text.length > MAX_BOX_TEXT) throw new Error('Kutu dosyası bozuk.');
+  let env;
+  try { env = JSON.parse(text); } catch { throw new Error('Kutu dosyası bozuk.'); }
+  if (!env || env.schema !== BOX_SCHEMA || env.version !== 1 || env.kind !== kind) throw new Error('Kutu dosyası bozuk.');
+  const iv = fromBase64(env.iv), data = fromBase64(env.data);
+  if (iv.length !== 12 || data.length < 16) throw new Error('Kutu dosyası bozuk.');
+  let clear;
+  try {
+    clear = await subtle().subtle.decrypt({name: 'AES-GCM', iv, additionalData: aad(kind)}, await importKey(key, 'decrypt'), data);
+  } catch { throw new Error('Kutu açılamadı: anahtar yanlış ya da dosya değiştirilmiş.'); }
+  return JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(clear));
+}
+
+return Object.freeze({BOX_SCHEMA, BOX_KINDS, MAX_BOX_TEXT, toBase64, fromBase64, keyToText, keyFromText, newBoxKey, sealBox, openBox});
+})();
+// ── app/telefon/telefon.mjs
+__m["app/telefon/telefon.mjs"] = (() => {
+const {sealBox, openBox, keyFromText, toBase64} = __m["app/mobil/kutu.mjs"];
+// IRKINNE telefon ekranı (PART 08). GitHub Pages'te durur; içinde veri yoktur.
+// Eşleştirme: bilgisayardaki QR bağlantısı #k=<kutu anahtarı>&t=<GitHub anahtarı> taşır; parça sunucuya gitmez,
+// okununca bu telefonda saklanır ve adres çubuğundan silinir. Veri yalnız gizli "irkinne-kutu" deposundan gelir ve oraya gider,
+// iki yönde de kutu.mjs ile kilitli. Kullanıcı metni her zaman textContent ile yazılır.
+
+
+const REPO = 'yigitdeniz-46/irkinne-kutu';
+const API = 'https://api.github.com/repos/' + REPO + '/contents/';
+const PAIR_KEY = 'irkinne-telefon-esle-v1';
+const STATE_KEY = 'irkinne-telefon-durum-v1';
+const OUTBOX_KEY = 'irkinne-telefon-giden-v1';
+const TOKEN = /^(github_pat_[A-Za-z0-9_]{20,255}|ghp_[A-Za-z0-9]{36,255})$/;
+const NAME = /^[a-z0-9_.]{1,30}$/;
+const MAX_OUTBOX = 200;
+
+// #k=...&t=... → {k, t} ya da null.
+function readPairing(hash) {
+  const p = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
+  const k = p.get('k'), t = p.get('t');
+  if (!k || !t || !TOKEN.test(t)) return null;
+  try { keyFromText(k); } catch { return null; }
+  return {k, t};
+}
+
+function money(cents) {
+  const c = Number.isSafeInteger(cents) ? cents : 0;
+  return (c < 0 ? '-' : '') + String(Math.floor(Math.abs(c) / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' +
+    String(Math.abs(c) % 100).padStart(2, '0') + ' ₺';
+}
+
+function changeId(random) {
+  return toBase64(random).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 22);
+}
+
+function readOutbox(raw) {
+  try {
+    const list = JSON.parse(raw ?? '[]');
+    return Array.isArray(list) ? list.filter(x => x && typeof x.id === 'string' && x.change && typeof x.change === 'object').slice(-MAX_OUTBOX) : [];
+  } catch { return []; }
+}
+
+// Bilgisayarın işlediği değişiklikler ve 30 günden eski gönderilmişler listeden düşer.
+function pruneOutbox(list, applied, now) {
+  const done = new Set(Array.isArray(applied) ? applied : []);
+  return list.filter(x => !done.has(x.id) && !(x.sent && now - Date.parse(x.change.at) > 30 * 86400000));
+}
+
+// Özetin üstüne henüz işlenmemiş telefon işaretleri: ad → {closed, reason}.
+function overlay(list) {
+  const map = new Map();
+  for (const x of list) {
+    const c = x.change;
+    if (c.type !== 'kapandi' && c.type !== 'neden') continue;
+    const cur = map.get(c.name) ?? {};
+    if (c.type === 'kapandi') cur.closed = c.value; else cur.reason = c.code;
+    map.set(c.name, cur);
+  }
+  return map;
+}
+
+function validSnapshot(s) {
+  return !!s && s.schema === 'irkinne.telefon.durum' && s.version === 1 && Array.isArray(s.orders) && Array.isArray(s.sales) &&
+    Array.isArray(s.products) && s.summary && s.lists && typeof s.at === 'string';
+}
+
+function baslat(doc, win) {
+  const el = (tag, props = {}, ...kids) => {
+    const node = doc.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'text') node.textContent = v;
+      else if (k === 'class') node.className = v;
+      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) node.append(kid);
+    return node;
+  };
+  const store = win.localStorage;
+  const read = k => { try { return store.getItem(k); } catch { return null; } };
+  const write = (k, v) => { try { store.setItem(k, v); return true; } catch { return false; } };
+  const root = doc.getElementById('uygulama');
+
+  // QR ile gelindiyse eşleştirmeyi sakla ve gizli parçayı adresten sil.
+  const fresh = readPairing(win.location.hash);
+  if (fresh) {
+    write(PAIR_KEY, JSON.stringify(fresh));
+    win.history.replaceState(null, '', win.location.pathname);
+  }
+  let pair = null;
+  try { pair = readPairing('#k=' + JSON.parse(read(PAIR_KEY)).k + '&t=' + JSON.parse(read(PAIR_KEY)).t); } catch { pair = null; }
+  const key = pair ? keyFromText(pair.k) : null;
+
+  let snap = null, status = '', busy = false, tab = 'bugun', notice = fresh ? 'Telefon eşleşti. Ana ekrana eklemeyi unutma.' : '';
+  let outbox = readOutbox(read(OUTBOX_KEY));
+  const saveOutbox = () => write(OUTBOX_KEY, JSON.stringify(outbox));
+
+  async function gh(method, path, {accept = 'application/vnd.github+json', body} = {}) {
+    const res = await win.fetch(API + path, {method, cache: 'no-store', headers: {
+      Authorization: 'Bearer ' + pair.t, Accept: accept, 'X-GitHub-Api-Version': '2022-11-28',
+      ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+    return res;
+  }
+  const problem = code => code === 401 ? 'GitHub anahtarı geçersiz ya da süresi dolmuş. Bilgisayarda QR kodunu yeniden okut.'
+    : code === 403 || code === 429 ? 'GitHub izin vermedi ya da çok sık istek yapıldı. Biraz sonra yenile.'
+      : code === 404 ? 'Bilgisayar henüz özet bırakmadı. Bilgisayarda IRKINNE OS açılınca gelir.' : 'GitHub hata verdi (HTTP ' + code + ').';
+
+  async function loadCached() {
+    const text = read(STATE_KEY);
+    if (!text || !key) return;
+    try { const s = await openBox(text, key, 'durum'); if (validSnapshot(s)) snap = s; } catch { /* eski eşleştirme: yenisi gelince düzelir */ }
+  }
+
+  async function sendOutbox() {
+    let failed = '';
+    for (const item of outbox.filter(x => !x.sent)) {
+      try {
+        const text = await sealBox(item.change, key, 'degisiklik');
+        const res = await gh('PUT', 'degisiklik/' + item.id + '.json', {body: {message: 'telefon', content: toBase64(new TextEncoder().encode(text))}});
+        // 422: dosya zaten var, yani daha önce gönderilmiş.
+        if (res.ok || res.status === 422) item.sent = true;
+        else { failed = problem(res.status); break; }
+      } catch { failed = 'İnternet yok; değişiklikler telefonda bekliyor, bağlantı gelince gönderilir.'; break; }
+    }
+    saveOutbox();
+    return failed;
+  }
+
+  async function refresh() {
+    if (!pair || busy) return;
+    busy = true; status = 'Yenileniyor…'; draw();
+    let msg = await sendOutbox();
+    try {
+      const res = await gh('GET', 'durum.json', {accept: 'application/vnd.github.raw+json'});
+      if (res.ok) {
+        const text = await res.text();
+        const s = await openBox(text, key, 'durum');
+        if (!validSnapshot(s)) throw new Error('Özet tanınmadı.');
+        snap = s;
+        write(STATE_KEY, text);
+        outbox = pruneOutbox(outbox, s.applied, Date.now());
+        saveOutbox();
+      } else msg = msg || problem(res.status);
+    } catch (e) {
+      msg = msg || (e instanceof TypeError ? 'İnternet yok; son alınan bilgiler gösteriliyor.' : e.message);
+    }
+    busy = false; status = msg; draw();
+  }
+
+  function queue(change) {
+    const id = changeId(win.crypto.getRandomValues(new Uint8Array(16)));
+    outbox.push({id, sent: false, change: {schema: 'irkinne.telefon.degisiklik', version: 1, id, at: new Date().toISOString(), ...change}});
+    outbox = outbox.slice(-MAX_OUTBOX);
+    saveOutbox();
+    draw();
+    refresh();
+  }
+
+  const fmtTime = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('tr-TR', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}); };
+  const fmtDay = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(v + 'T00:00:00').toLocaleDateString('tr-TR', {day: 'numeric', month: 'short'}) : '—';
+  const label = (dict, k) => (dict && Object.hasOwn(dict, k) ? dict[k] : k);
+  const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+
+  function header() {
+    const waiting = outbox.filter(x => !x.sent).length, sentOnly = outbox.filter(x => x.sent).length;
+    return el('header', {class: 'ust'},
+      el('div', {class: 'marka'}, el('span', {class: 'logo', text: 'I'}), el('strong', {text: 'IRKINNE'})),
+      el('button', {class: 'yenile', 'aria-label': 'Yenile', disabled: busy, text: busy ? '…' : '↻', onclick: refresh}),
+      el('p', {class: 'soluk tam', text: snap ? 'Bilgisayardan son bilgi: ' + fmtTime(snap.at) : 'Henüz bilgi yok.'}),
+      waiting ? el('p', {class: 'uyari tam', text: waiting + ' değişiklik telefonda bekliyor; internet gelince gönderilir.'}) : null,
+      sentOnly ? el('p', {class: 'soluk tam', text: sentOnly + ' değişiklik kutuda; bilgisayar açılınca işlenir.'}) : null,
+      status ? el('p', {class: 'soluk tam', role: 'status', text: status}) : null,
+      notice ? el('p', {class: 'bilgi tam', text: notice}) : null);
+  }
+
+  function tabs() {
+    const t = (k, text) => el('button', {class: tab === k ? 'secili' : null, 'aria-current': tab === k ? 'page' : null, text, onclick: () => { tab = k; notice = ''; draw(); }});
+    return el('nav', {class: 'sekmeler'}, t('bugun', 'Siparişler'), t('satis', 'Satışlar'), t('yeni', '+ Sipariş'));
+  }
+
+  function card(text, value, bad) {
+    return el('div', {class: 'kart' + (bad ? ' kotu' : '')}, el('span', {text}), el('strong', {text: String(value)}));
+  }
+
+  function ordersView() {
+    const s = snap.summary, L = snap.lists;
+    const pending = outbox.filter(x => x.change.type === 'siparis');
+    return el('section', {},
+      el('div', {class: 'kartlar'},
+        card('Geciken', s.late, s.late > 0), card('Bugün teslim', s.dueToday), card('Ödeme bekleyen', s.awaiting),
+        card('Bu ay alınan', money(s.income)), card('Bekleyen tahsilat', money(s.waiting)), card('Bu ay sipariş', s.monthOrders)),
+      pending.length ? el('div', {class: 'kutu'}, el('h2', {text: 'Telefondan girilenler'}),
+        pending.map(x => el('div', {class: 'satir'},
+          el('strong', {text: x.change.order.customer || 'Müşteri yazılmadı'}),
+          el('small', {text: (snap.products.find(p => p.id === x.change.order.product)?.name ?? '') + ' · ' + (x.sent ? 'kutuda, bilgisayar bekleniyor' : 'telefonda, gönderilmedi')})))) : null,
+      el('div', {class: 'kutu'}, el('h2', {text: 'Açık siparişler'}),
+        snap.orders.length ? snap.orders.map(o => el('div', {class: 'satir' + (o.late ? ' gec' : '')},
+          el('div', {class: 'iki'}, el('strong', {text: o.customer || 'Müşteri yazılmadı'}), el('span', {class: o.late ? 'kirmizi' : 'soluk', text: (o.late ? 'Gecikti · ' : 'Teslim ') + fmtDay(o.due)})),
+          el('small', {text: [o.order, label(L.channels, o.channel), o.product].filter(Boolean).join(' · ')}),
+          el('small', {text: label(L.stages, o.stage) + ' · ' + label(L.payments, o.payment) + (o.remaining ? ' · Kalan ' + money(o.remaining) : '')})))
+          : el('p', {class: 'soluk', text: 'Açık sipariş yok.'})));
+  }
+
+  function salesView() {
+    const L = snap.lists, over = overlay(outbox);
+    if (!snap.instagram) return el('div', {class: 'kutu'}, el('p', {class: 'soluk', text: 'Instagram bilgisi yok: bilgisayarda Instagram bağlı değil ya da mesajlar henüz alınmadı.'}));
+    const reasonSelect = (name, current) => el('select', {'aria-label': 'Neden kapanmadı', onchange: e => queue({type: 'neden', name, code: e.target.value})},
+      el('option', {value: '', text: 'Neden kapanmadı?', selected: !current}),
+      Object.entries(L.reasons).map(([k, v]) => el('option', {value: k, text: v, selected: current === k})));
+    const rows = snap.sales.filter(r => NAME.test(r.name)).map(r => {
+      const o = over.get(r.name) ?? {};
+      const closed = o.closed === true, reason = o.reason !== undefined ? o.reason : r.reason;
+      return el('div', {class: 'satir' + (closed ? ' kapandi' : '')},
+        el('div', {class: 'iki'},
+          el('a', {href: 'https://ig.me/m/' + r.name, target: '_blank', rel: 'noopener noreferrer', text: '@' + r.name}),
+          el('small', {class: r.waiting ? 'kirmizi' : 'soluk', text: closed ? '✓ Kapandı' : r.waiting ? 'Cevap bekliyor' : 'Sıra müşteride'})),
+        el('small', {class: 'soluk', text: r.whatsapp ? 'WhatsApp’a yönlendirildi, geçmedi' : 'WhatsApp’a yönlendirilmedi'}),
+        el('div', {class: 'dugmeler'},
+          closed ? null : reasonSelect(r.name, reason),
+          el('button', {class: closed ? 'ikincil' : null, text: closed ? 'Geri al' : 'Satış kapandı', onclick: () => queue({type: 'kapandi', name: r.name, value: !closed})})));
+    });
+    return el('section', {},
+      el('p', {class: 'soluk', text: 'Instagram’dan son bakış: ' + fmtTime(snap.instagram.at) + '. Kullanıcı adına basınca Instagram’da sohbet açılır.'}),
+      el('div', {class: 'kutu'}, el('h2', {text: 'Kapanmamış satışlar'}), rows.length ? rows : el('p', {class: 'soluk', text: 'Kapanmamış satış yok.'})));
+  }
+
+  function newOrderView() {
+    const L = snap.lists;
+    if (!snap.products.length) return el('div', {class: 'kutu'}, el('p', {class: 'soluk', text: 'Bilgisayarda paket kartı yok. Önce Sipariş defterinde paketleri ekle.'}));
+    const opts = (dict, sel) => Object.entries(dict).map(([k, v]) => el('option', {value: k, text: v, selected: k === sel}));
+    const paid = el('label', {class: 'gizli'}, 'Alınan tutar', el('input', {name: 'paid', inputmode: 'decimal', placeholder: 'Ör. 50'}));
+    const form = el('form', {class: 'form', onsubmit: e => {
+      e.preventDefault();
+      const f = new win.FormData(form);
+      const order = {channel: f.get('channel'), customer: String(f.get('customer') ?? '').trim(), product: f.get('product'),
+        addons: f.getAll('addons'), discount: String(f.get('discount') ?? '').trim(), payment: f.get('payment'),
+        note: String(f.get('note') ?? '').trim(), date: localDay()};
+      if (order.payment === 'partial') order.paid = String(f.get('paid') ?? '').trim();
+      queue({type: 'siparis', order});
+      notice = 'Sipariş kaydedildi. Bilgisayar açılınca deftere, Excel’e ve Todoist’e işlenecek.';
+      tab = 'bugun';
+      draw();
+    }},
+      el('label', {}, 'Kanal', el('select', {name: 'channel'}, opts(L.channels, 'whatsapp'))),
+      el('label', {}, 'Müşteri adı', el('input', {name: 'customer', maxlength: 120, autocomplete: 'off'})),
+      el('label', {}, 'Paket', el('select', {name: 'product', required: true}, snap.products.map(p => el('option', {value: p.id, text: p.name + ' · ' + money(p.price)})))),
+      el('fieldset', {}, el('legend', {text: 'Ek paketler'}),
+        snap.products.map(p => el('label', {class: 'secim'}, el('input', {type: 'checkbox', name: 'addons', value: p.id}), ' ' + p.name))),
+      el('label', {}, 'İndirim', el('input', {name: 'discount', inputmode: 'decimal', placeholder: 'Yoksa boş bırak'})),
+      el('label', {}, 'Ödeme', el('select', {name: 'payment', onchange: e => paid.classList.toggle('gizli', e.target.value !== 'partial')}, opts(L.payments, 'waiting'))),
+      paid,
+      el('label', {}, 'Not', el('input', {name: 'note', maxlength: 200, autocomplete: 'off', placeholder: 'Telefon numarası yazma; bilgisayarda eklersin'})),
+      el('button', {type: 'submit', text: 'Siparişi kaydet'}));
+    return el('section', {}, el('div', {class: 'kutu'}, el('h2', {text: 'Yeni sipariş'}), form));
+  }
+
+  function footer() {
+    return el('footer', {},
+      el('button', {class: 'ikincil kucuk', text: 'Eşleştirmeyi kaldır', onclick: () => {
+        if (!win.confirm('Bu telefondaki eşleştirme ve son bilgiler silinsin mi? Gönderilmemiş değişiklikler de silinir.')) return;
+        for (const k of [PAIR_KEY, STATE_KEY, OUTBOX_KEY]) { try { store.removeItem(k); } catch { /* yok */ } }
+        win.location.reload();
+      }}));
+  }
+
+  function draw() {
+    if (!pair) {
+      root.replaceChildren(el('main', {},
+        el('header', {class: 'ust'}, el('div', {class: 'marka'}, el('span', {class: 'logo', text: 'I'}), el('strong', {text: 'IRKINNE'}))),
+        el('div', {class: 'kutu'}, el('h2', {text: 'Telefonu eşleştir'}),
+          el('p', {text: 'Bilgisayarda IRKINNE OS → Ayarlar → Telefon eşitleme → “QR kodunu göster” de ve telefonun kamerasıyla okut.'}))));
+      return;
+    }
+    const body = !snap ? el('div', {class: 'kutu'}, el('p', {class: 'soluk', text: busy ? 'Bilgiler alınıyor…' : 'Bilgisayardan henüz bilgi gelmedi.'}))
+      : tab === 'satis' ? salesView() : tab === 'yeni' ? newOrderView() : ordersView();
+    const focused = doc.activeElement && doc.activeElement.closest && doc.activeElement.closest('form');
+    if (focused && tab === 'yeni') {
+      // Form doldurulurken arka plan yenilemesi formu silmesin: yalnız üst bilgi güncellenir.
+      root.querySelector('header.ust')?.replaceWith(header());
+      return;
+    }
+    root.replaceChildren(el('main', {}, header(), snap ? tabs() : null, body, footer()));
+  }
+
+  draw();
+  if (pair) loadCached().then(() => { draw(); refresh(); });
+  win.addEventListener('online', () => refresh());
+  doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') refresh(); });
+  if (win.navigator.serviceWorker && win.location.protocol === 'https:') win.navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+return Object.freeze({REPO, PAIR_KEY, STATE_KEY, OUTBOX_KEY, readPairing, money, changeId, readOutbox, pruneOutbox, overlay, validSnapshot, baslat});
+})();
+if (typeof document !== 'undefined') __m["app/telefon/telefon.mjs"].baslat(document, window);
+</script>
+</body>
+</html>
