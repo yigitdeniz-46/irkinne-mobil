@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0d0e11">
-<meta name="irkinne-derleme" content="sha256:372a8910f1db3710">
+<meta name="irkinne-derleme" content="sha256:c66f6fd8978da284">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="simge-192.png">
 <link rel="apple-touch-icon" href="simge-192.png">
@@ -282,9 +282,13 @@ function baslat(doc, win) {
     return failed;
   }
 
-  async function refresh() {
+  // manual: düğmeyle ya da bir değişiklikten sonra. Arka plan yenilemesi (manual=false) ekranı yalnız bir şey değiştiyse yeniden çizer.
+  let lastFetch = 0, deferred = false;
+  async function refresh(manual = true) {
     if (!pair || busy) return;
-    busy = true; status = 'Yenileniyor…'; draw();
+    busy = true;
+    const before = read(STATE_KEY) + '|' + JSON.stringify(outbox.map(x => [x.id, x.sent])) + '|' + status;
+    if (manual) { status = 'Yenileniyor…'; draw(); }
     let msg = await sendOutbox();
     try {
       const res = await gh('GET', 'durum.json', {accept: 'application/vnd.github.raw+json'});
@@ -300,7 +304,28 @@ function baslat(doc, win) {
     } catch (e) {
       msg = msg || (e instanceof TypeError ? 'İnternet yok; son alınan bilgiler gösteriliyor.' : e.message);
     }
-    busy = false; status = msg; draw();
+    busy = false; status = msg; lastFetch = Date.now();
+    const after = read(STATE_KEY) + '|' + JSON.stringify(outbox.map(x => [x.id, x.sent])) + '|' + status;
+    if (manual) draw(); else if (after !== before) drawSoft();
+  }
+
+  // Arka plan yenilemesi: biri bir alana yazarken ya da seçim kutusu açıkken ekran silinmesin; yalnız üst bilgi güncellenir,
+  // tam çizim alan bırakılınca yapılır.
+  function drawSoft() {
+    const a = doc.activeElement;
+    if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) {
+      root.querySelector('header.ust')?.replaceWith(header());
+      deferred = true;
+      return;
+    }
+    draw();
+  }
+
+  // Telefon açıkken: bilgisayarın işlemesini bekleyen değişiklik varsa 10 saniyede, yoksa dakikada bir kutuya bakılır.
+  function poll() {
+    if (!pair || busy || doc.visibilityState === 'hidden') return;
+    if (deferred) { deferred = false; drawSoft(); }
+    if (outbox.length || Date.now() - lastFetch > 60000) refresh(false);
   }
 
   function queue(change) {
@@ -429,19 +454,15 @@ function baslat(doc, win) {
     }
     const body = !snap ? el('div', {class: 'kutu'}, el('p', {class: 'soluk', text: busy ? 'Bilgiler alınıyor…' : 'Bilgisayardan henüz bilgi gelmedi.'}))
       : tab === 'satis' ? salesView() : tab === 'yeni' ? newOrderView() : ordersView();
-    const focused = doc.activeElement && doc.activeElement.closest && doc.activeElement.closest('form');
-    if (focused && tab === 'yeni') {
-      // Form doldurulurken arka plan yenilemesi formu silmesin: yalnız üst bilgi güncellenir.
-      root.querySelector('header.ust')?.replaceWith(header());
-      return;
-    }
+    deferred = false;
     root.replaceChildren(el('main', {}, header(), snap ? tabs() : null, body, footer()));
   }
 
   draw();
   if (pair) loadCached().then(() => { draw(); refresh(); });
-  win.addEventListener('online', () => refresh());
-  doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') refresh(); });
+  win.addEventListener('online', () => refresh(false));
+  doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') refresh(false); });
+  win.setInterval(poll, 10000);
   if (win.navigator.serviceWorker && win.location.protocol === 'https:') win.navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
