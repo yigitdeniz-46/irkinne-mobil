@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0d0e11">
-<meta name="irkinne-derleme" content="sha256:c66f6fd8978da284">
+<meta name="irkinne-derleme" content="sha256:ada46aecb00ad668">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="simge-192.png">
 <link rel="apple-touch-icon" href="simge-192.png">
@@ -152,13 +152,61 @@ async function openBox(text, key, kind) {
 
 return Object.freeze({BOX_SCHEMA, BOX_KINDS, MAX_BOX_TEXT, toBase64, fromBase64, keyToText, keyFromText, newBoxKey, sealBox, openBox});
 })();
+// ── app/telefon/kilit.mjs
+__m["app/telefon/kilit.mjs"] = (() => {
+const {fromBase64, toBase64, keyFromText} = __m["app/mobil/kutu.mjs"];
+
+
+const encoder = new TextEncoder();
+const context = encoder.encode('irkinne.telefon.eslesme/2');
+
+function validPair(value) {
+  if (typeof value?.t !== 'string' || !/^github_pat_[A-Za-z0-9_]{20,255}$/.test(value.t)) return null;
+  try { keyFromText(value.k); } catch { return null; }
+  return {k: value.k, t: value.t};
+}
+
+async function passwordKey(password, salt) {
+  const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000},
+    material, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+}
+
+async function protect(pair, password) {
+  const value = validPair(pair);
+  if (!value || password.trim().length < 12) throw new Error('Geçersiz eşleştirme veya parola.');
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await passwordKey(password, salt);
+  const data = await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: context}, key,
+    encoder.encode(JSON.stringify(value)));
+  return JSON.stringify({v: 2, salt: toBase64(salt), iv: toBase64(iv), data: toBase64(new Uint8Array(data))});
+}
+
+async function unlock(raw, password) {
+  if (!raw || raw.length > 1024) throw new Error('Geçersiz kayıt.');
+  const value = JSON.parse(raw);
+  const salt = fromBase64(value.salt), iv = fromBase64(value.iv);
+  if (value.v !== 2 || salt.length !== 16 || iv.length !== 12) throw new Error('Geçersiz kayıt.');
+  const key = await passwordKey(password, salt);
+  const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv, additionalData: context}, key, fromBase64(value.data));
+  const pair = validPair(JSON.parse(new TextDecoder().decode(plain)));
+  if (!pair) throw new Error('Geçersiz eşleştirme.');
+  return pair;
+}
+
+return Object.freeze({validPair, protect, unlock});
+})();
 // ── app/telefon/telefon.mjs
 __m["app/telefon/telefon.mjs"] = (() => {
 const {sealBox, openBox, keyFromText, toBase64} = __m["app/mobil/kutu.mjs"];
+const {validPair, protect, unlock} = __m["app/telefon/kilit.mjs"];
 // IRKINNE telefon ekranı (PART 08). GitHub Pages'te durur; içinde veri yoktur.
 // Eşleştirme: bilgisayardaki QR bağlantısı #k=<kutu anahtarı>&t=<GitHub anahtarı> taşır; parça sunucuya gitmez,
-// okununca bu telefonda saklanır ve adres çubuğundan silinir. Veri yalnız gizli "irkinne-kutu" deposundan gelir ve oraya gider,
+// adres çubuğundan silinir ve yalnız parola ile şifrelenerek saklanır. Veri yalnız gizli "irkinne-kutu" deposundan gelir ve oraya gider,
 // iki yönde de kutu.mjs ile kilitli. Kullanıcı metni her zaman textContent ile yazılır.
+
+
 
 
 const REPO = 'yigitdeniz-46/irkinne-kutu';
@@ -166,7 +214,6 @@ const API = 'https://api.github.com/repos/' + REPO + '/contents/';
 const PAIR_KEY = 'irkinne-telefon-esle-v1';
 const STATE_KEY = 'irkinne-telefon-durum-v1';
 const OUTBOX_KEY = 'irkinne-telefon-giden-v1';
-const TOKEN = /^(github_pat_[A-Za-z0-9_]{20,255}|ghp_[A-Za-z0-9]{36,255})$/;
 const NAME = /^[a-z0-9_.]{1,30}$/;
 const MAX_OUTBOX = 200;
 
@@ -174,9 +221,7 @@ const MAX_OUTBOX = 200;
 function readPairing(hash) {
   const p = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
   const k = p.get('k'), t = p.get('t');
-  if (!k || !t || !TOKEN.test(t)) return null;
-  try { keyFromText(k); } catch { return null; }
-  return {k, t};
+  return validPair({k, t});
 }
 
 function money(cents) {
@@ -232,27 +277,117 @@ function baslat(doc, win) {
     for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) node.append(kid);
     return node;
   };
+  const root = doc.getElementById('uygulama');
+  let hash = win.location.hash;
+  let pending = readPairing(hash);
+  if (hash) win.history.replaceState(null, '', win.location.pathname);
+  const message = text => root.replaceChildren(el('main', {}, el('div', {class: 'kutu'}, el('p', {text}))));
+  let raw, saved;
+  try {
+    raw = win.localStorage.getItem(PAIR_KEY);
+    saved = JSON.parse(raw);
+  } catch { saved = null; }
+  // Eski açık kaydı yalnız belleğe al. Yarım kalan geçişte QR ile yeniden eşleştirme gerekir.
+  if (saved?.k || saved?.t) {
+    try { win.localStorage.removeItem(PAIR_KEY); }
+    catch { return message('Eski açık kayıt silinemedi. Tarayıcının depolama iznini kontrol et.'); }
+    if (!hash) pending = validPair(saved);
+    raw = null;
+  }
+  if ((hash && !pending) || (!pending && !raw)) {
+    return message((hash || saved ? 'Bu eşleştirme geçersiz. Yalnızca kutuya özel GitHub anahtarı kullan. ' : '') +
+      'Bilgisayarda IRKINNE OS → Ayarlar → Telefon eşitleme → QR kodunu göster ve kamerayla okut.');
+  }
+  hash = '';
+  saved = null;
+  let session, timer, deadline, attempt = 0;
+  const idle = 5 * 60 * 1000;
+  function lock() {
+    attempt++;
+    win.clearTimeout(timer);
+    session?.abort();
+    session = null;
+    pending = null;
+    if (raw) promptPassword();
+    else message('Eşleştirme tamamlanmadı. Bilgisayardaki QR kodunu yeniden okut.');
+  }
+  function expired() {
+    if (Date.now() < deadline) return false;
+    lock();
+    return true;
+  }
+  function resetTimer() {
+    win.clearTimeout(timer);
+    deadline = Date.now() + idle;
+    timer = win.setTimeout(lock, idle);
+  }
+  for (const event of ['pointerdown', 'keydown', 'input', 'scroll']) {
+    doc.addEventListener(event, () => { if ((session || pending) && !expired()) resetTimer(); }, true);
+  }
+  win.addEventListener('pagehide', lock);
+  win.addEventListener('storage', e => { if (e.key === PAIR_KEY || e.key === null) { lock(); win.location.reload(); } });
+  function promptPassword() {
+    const setup = !!pending;
+    const field = () => el('input', {type: 'password', autocomplete: setup ? 'new-password' : 'current-password', required: true, maxlength: 256});
+    const pass = field(), repeat = field(), error = el('p', {role: 'alert'});
+    const button = el('button', {type: 'submit', text: setup ? 'Parolayı kaydet' : 'Kilidi aç'});
+    async function submit(e) {
+      e.preventDefault();
+      if (button.disabled || (setup && expired())) return;
+      if (setup && pass.value.trim().length < 12) { error.textContent = 'En az 12 karakter kullan.'; return; }
+      if (setup && pass.value !== repeat.value) { error.textContent = 'Parolalar aynı değil.'; return; }
+      button.disabled = true;
+      const id = ++attempt;
+      const password = pass.value;
+      pass.value = repeat.value = '';
+      error.textContent = 'Kontrol ediliyor…';
+      let pair;
+      try {
+        pair = setup ? pending : await unlock(raw, password);
+        const encrypted = setup ? await protect(pair, password) : raw;
+        if (attempt !== id || (setup && expired())) return;
+        if (win.localStorage.getItem(PAIR_KEY) !== raw) throw new Error();
+        if (setup) win.localStorage.setItem(PAIR_KEY, encrypted);
+        raw = encrypted;
+      } catch {
+        button.disabled = false;
+        error.textContent = setup ? 'Kaydedilemedi. Tarayıcı depolamasını kontrol et ve tekrar dene.' :
+          'Parola yanlış veya kayıt bozuk. Tekrar dene ya da bilgisayardaki QR kodunu yeniden okut.';
+        return;
+      }
+      pending = null;
+      session = new AbortController();
+      resetTimer();
+      runPhone(doc, win, el, root, lock, expired, pair, setup, session.signal);
+    }
+    root.replaceChildren(el('main', {}, el('div', {class: 'kutu'},
+      el('h2', {text: setup ? 'IRKINNE · Telefon parolası oluştur' : 'IRKINNE · Telefon kilitli'}),
+      el('p', {text: setup ? 'En az 12 karakter seç. Kaydetmeden çıkarsan kodu yeniden okutman gerekebilir.' :
+        'Parolanı unuttuysan bilgisayardaki QR kodunu yeniden okut.'}),
+      el('form', {class: 'form', onsubmit: submit}, el('label', {}, 'Parola', pass),
+        setup ? el('label', {}, 'Parola tekrar', repeat) : null, error, button))));
+    if (setup) resetTimer();
+  }
+  doc.addEventListener('visibilitychange', () => {
+    if (doc.visibilityState === 'visible' && (session || pending)) expired();
+  });
+  promptPassword();
+  if (win.navigator.serviceWorker && win.location.protocol === 'https:') win.navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+function runPhone(doc, win, el, root, lock, expired, pair, fresh, signal) {
+  const key = keyFromText(pair.k);
+  const active = () => !signal.aborted && !expired();
   const store = win.localStorage;
   const read = k => { try { return store.getItem(k); } catch { return null; } };
   const write = (k, v) => { try { store.setItem(k, v); return true; } catch { return false; } };
-  const root = doc.getElementById('uygulama');
-
-  // QR ile gelindiyse eşleştirmeyi sakla ve gizli parçayı adresten sil.
-  const fresh = readPairing(win.location.hash);
-  if (fresh) {
-    write(PAIR_KEY, JSON.stringify(fresh));
-    win.history.replaceState(null, '', win.location.pathname);
-  }
-  let pair = null;
-  try { pair = readPairing('#k=' + JSON.parse(read(PAIR_KEY)).k + '&t=' + JSON.parse(read(PAIR_KEY)).t); } catch { pair = null; }
-  const key = pair ? keyFromText(pair.k) : null;
-
   let snap = null, status = '', busy = false, tab = 'bugun', notice = fresh ? 'Telefon eşleşti. Ana ekrana eklemeyi unutma.' : '';
   let outbox = readOutbox(read(OUTBOX_KEY));
   const saveOutbox = () => write(OUTBOX_KEY, JSON.stringify(outbox));
 
   async function gh(method, path, {accept = 'application/vnd.github+json', body} = {}) {
-    const res = await win.fetch(API + path, {method, cache: 'no-store', headers: {
+    if (!active()) throw new Error('Telefon kilitli.');
+    const res = await win.fetch(API + path, {signal, method, cache: 'no-store', headers: {
       Authorization: 'Bearer ' + pair.t, Accept: accept, 'X-GitHub-Api-Version': '2022-11-28',
       ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
     return res;
@@ -278,14 +413,14 @@ function baslat(doc, win) {
         else { failed = problem(res.status); break; }
       } catch { failed = 'İnternet yok; değişiklikler telefonda bekliyor, bağlantı gelince gönderilir.'; break; }
     }
-    saveOutbox();
+    if (active()) saveOutbox();
     return failed;
   }
 
   // manual: düğmeyle ya da bir değişiklikten sonra. Arka plan yenilemesi (manual=false) ekranı yalnız bir şey değiştiyse yeniden çizer.
   let lastFetch = 0, deferred = false;
   async function refresh(manual = true) {
-    if (!pair || busy) return;
+    if (!active() || busy) return;
     busy = true;
     const before = read(STATE_KEY) + '|' + JSON.stringify(outbox.map(x => [x.id, x.sent])) + '|' + status;
     if (manual) { status = 'Yenileniyor…'; draw(); }
@@ -296,6 +431,7 @@ function baslat(doc, win) {
         const text = await res.text();
         const s = await openBox(text, key, 'durum');
         if (!validSnapshot(s)) throw new Error('Özet tanınmadı.');
+        if (!active()) return;
         snap = s;
         write(STATE_KEY, text);
         outbox = pruneOutbox(outbox, s.applied, Date.now());
@@ -304,6 +440,7 @@ function baslat(doc, win) {
     } catch (e) {
       msg = msg || (e instanceof TypeError ? 'İnternet yok; son alınan bilgiler gösteriliyor.' : e.message);
     }
+    if (!active()) return;
     busy = false; status = msg; lastFetch = Date.now();
     const after = read(STATE_KEY) + '|' + JSON.stringify(outbox.map(x => [x.id, x.sent])) + '|' + status;
     if (manual) draw(); else if (after !== before) drawSoft();
@@ -323,12 +460,13 @@ function baslat(doc, win) {
 
   // Telefon açıkken: bilgisayarın işlemesini bekleyen değişiklik varsa 10 saniyede, yoksa dakikada bir kutuya bakılır.
   function poll() {
-    if (!pair || busy || doc.visibilityState === 'hidden') return;
+    if (!active() || busy || doc.visibilityState === 'hidden') return;
     if (deferred) { deferred = false; drawSoft(); }
     if (outbox.length || Date.now() - lastFetch > 60000) refresh(false);
   }
 
   function queue(change) {
+    if (!active()) return;
     const id = changeId(win.crypto.getRandomValues(new Uint8Array(16)));
     outbox.push({id, sent: false, change: {schema: 'irkinne.telefon.degisiklik', version: 1, id, at: new Date().toISOString(), ...change}});
     outbox = outbox.slice(-MAX_OUTBOX);
@@ -437,6 +575,7 @@ function baslat(doc, win) {
 
   function footer() {
     return el('footer', {},
+      el('button', {class: 'ikincil kucuk', text: 'Kilitle', onclick: lock}),
       el('button', {class: 'ikincil kucuk', text: 'Eşleştirmeyi kaldır', onclick: () => {
         if (!win.confirm('Bu telefondaki eşleştirme ve son bilgiler silinsin mi? Gönderilmemiş değişiklikler de silinir.')) return;
         for (const k of [PAIR_KEY, STATE_KEY, OUTBOX_KEY]) { try { store.removeItem(k); } catch { /* yok */ } }
@@ -445,13 +584,7 @@ function baslat(doc, win) {
   }
 
   function draw() {
-    if (!pair) {
-      root.replaceChildren(el('main', {},
-        el('header', {class: 'ust'}, el('div', {class: 'marka'}, el('span', {class: 'logo', text: 'I'}), el('strong', {text: 'IRKINNE'}))),
-        el('div', {class: 'kutu'}, el('h2', {text: 'Telefonu eşleştir'}),
-          el('p', {text: 'Bilgisayarda IRKINNE OS → Ayarlar → Telefon eşitleme → “QR kodunu göster” de ve telefonun kamerasıyla okut.'}))));
-      return;
-    }
+    if (!active()) return;
     const body = !snap ? el('div', {class: 'kutu'}, el('p', {class: 'soluk', text: busy ? 'Bilgiler alınıyor…' : 'Bilgisayardan henüz bilgi gelmedi.'}))
       : tab === 'satis' ? salesView() : tab === 'yeni' ? newOrderView() : ordersView();
     deferred = false;
@@ -459,11 +592,11 @@ function baslat(doc, win) {
   }
 
   draw();
-  if (pair) loadCached().then(() => { draw(); refresh(); });
-  win.addEventListener('online', () => refresh(false));
-  doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') refresh(false); });
-  win.setInterval(poll, 10000);
-  if (win.navigator.serviceWorker && win.location.protocol === 'https:') win.navigator.serviceWorker.register('sw.js').catch(() => {});
+  loadCached().then(() => { if (active()) { draw(); refresh(); } });
+  win.addEventListener('online', () => refresh(false), {signal});
+  doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') refresh(false); }, {signal});
+  const interval = win.setInterval(poll, 10000);
+  signal.addEventListener('abort', () => { win.clearInterval(interval); key.fill(0); });
 }
 
 return Object.freeze({REPO, PAIR_KEY, STATE_KEY, OUTBOX_KEY, readPairing, money, changeId, readOutbox, pruneOutbox, overlay, validSnapshot, baslat});
