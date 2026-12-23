@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0d0e11">
-<meta name="irkinne-derleme" content="sha256:06ee55129dff3960">
+<meta name="irkinne-derleme" content="sha256:2bb03458ea84c4da">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="simge-192.png">
 <link rel="apple-touch-icon" href="simge-192.png">
@@ -236,7 +236,11 @@ async function unlock(raw, password, device) {
   const salt = fromBase64(value.salt), iv = fromBase64(value.iv);
   if (value.v !== (device ? 3 : 2) || salt.length !== 16 || iv.length !== 12) throw new Error('Geçersiz kayıt.');
   const key = await passwordKey(device ? await pinSecret(password, device) : password, salt);
-  const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv, additionalData: device ? pinContext : context}, key, fromBase64(value.data));
+  const data = fromBase64(value.data);
+  let plain;
+  // Yalnız çözme hatası yanlış kod sayılır; deneme sınırı buna bakar.
+  try { plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv, additionalData: device ? pinContext : context}, key, data); }
+  catch { throw Object.assign(new Error('Kod yanlış.'), {wrong: true}); }
   const pair = validPair(JSON.parse(new TextDecoder().decode(plain)));
   if (!pair) throw new Error('Geçersiz eşleştirme.');
   return pair;
@@ -263,6 +267,8 @@ const STATE_KEY = 'irkinne-telefon-durum-v1';
 // v1: tek düz liste (eski sürüm; ilk açılışta şifreliye taşınır). v2: her kayıt ayrı ve şifreli.
 const OUTBOX_KEY = 'irkinne-telefon-giden-v1';
 const ITEM_PREFIX = 'irkinne-telefon-giden-v2:';
+const FAIL_KEY = 'irkinne-telefon-yanlis-v1';
+const MAX_FAIL = 5;
 const NAME = /^[a-z0-9_.]{1,30}$/;
 const MAX_OUTBOX = 200;
 
@@ -487,9 +493,44 @@ function baslat(doc, win, getDeviceKey = deviceKey) {
   }
   hash = '';
   let oldRecord = saved?.v === 2;
+  const pinRecord = saved?.v === 3;
   let legacy = !pending && oldRecord;
   saved = null;
   let session, attempt = 0;
+  // Yanlış kod sayacı depoda durur; depoya yazılamazsa bellekte tutulur ve sınır bu sayfada yine işler.
+  let failed = 0;
+  function failCount() {
+    let text = '';
+    try { text = win.localStorage.getItem(FAIL_KEY) ?? ''; } catch { /* bellekteki kalır */ }
+    return Math.max(failed, /^[0-9]+$/.test(text) ? Number(text) : 0);
+  }
+  function setFails(n) {
+    failed = n;
+    try {
+      if (n) win.localStorage.setItem(FAIL_KEY, String(n));
+      else win.localStorage.removeItem(FAIL_KEY);
+      failed = 0;
+    } catch { /* bellekteki kalır */ }
+  }
+  // Sınır doldu: eşleştirme ve son bilgiler silinir. Bekleyen siparişler ve cihaz anahtarı kalır.
+  function wipe(tried) {
+    let current = null;
+    try { current = win.localStorage.getItem(PAIR_KEY); } catch { /* silme yine denenir */ }
+    // Başka sekmede yeni eşleştirme kaydedilmiş: ona dokunulmaz.
+    if (current !== null && current !== tried) { failed = 0; return; }
+    attempt++;
+    let gone = false;
+    try {
+      win.localStorage.removeItem(PAIR_KEY);
+      gone = win.localStorage.getItem(PAIR_KEY) === null;
+    } catch { /* sayaç sınırda kalır */ }
+    try { win.localStorage.removeItem(STATE_KEY); } catch { /* yok */ }
+    setFails(gone ? 0 : MAX_FAIL);
+    raw = null;
+    pending = null;
+    legacy = oldRecord = false;
+    message('5 kez yanlış kod girildi, bu telefondaki eşleştirme silindi. Bilgisayarda IRKINNE OS → Ayarlar → Telefon eşitleme → QR kodunu göster ve kamerayla okut. Bekleyen siparişler silinmedi.');
+  }
   function lock() {
     attempt++;
     session?.abort();
@@ -520,6 +561,8 @@ function baslat(doc, win, getDeviceKey = deviceKey) {
     const field = () => el('input', {type: 'password', autocomplete: 'off', required: true,
       ...(legacy ? {maxlength: 256} : {inputmode: 'numeric', pattern: '[0-9]{4}', minlength: 4, maxlength: 4})});
     const pass = field(), repeat = field(), error = el('p', {role: 'alert'});
+    const used = setup || legacy ? 0 : failCount();
+    if (used > 0 && used < MAX_FAIL) error.textContent = 'Kalan deneme: ' + (MAX_FAIL - used);
     const button = el('button', {type: 'submit', text: legacy ? 'Devam et' : setup ? 'Kodu kaydet' : 'Kilidi aç'});
     async function submit(e) {
       e.preventDefault();
@@ -531,18 +574,24 @@ function baslat(doc, win, getDeviceKey = deviceKey) {
       const code = pass.value;
       pass.value = repeat.value = '';
       error.textContent = 'Kontrol ediliyor…';
-      let pair, device;
+      let pair, device, tried, previous = null;
       try {
         if (legacy) {
-          const previous = await unlock(raw, code);
+          const old = await unlock(raw, code);
           if (attempt !== id) return;
-          pending = previous;
+          pending = old;
           legacy = false;
           promptCode();
           return;
         }
         device = await getDeviceKey(win.indexedDB, setup);
         if (attempt !== id) return;
+        // Deneme baştan sayılır: kontrol sürerken sayfayı kapatmak bedava deneme vermez.
+        if (!setup) {
+          tried = raw;
+          previous = failCount();
+          setFails(previous + 1);
+        }
         pair = setup ? pending : await unlock(raw, code, device);
         const encrypted = setup ? await protect(pair, code, device) : raw;
         if (attempt !== id) return;
@@ -550,12 +599,22 @@ function baslat(doc, win, getDeviceKey = deviceKey) {
         if (setup) win.localStorage.setItem(PAIR_KEY, encrypted);
         raw = encrypted;
         oldRecord = false;
-      } catch {
+      } catch (err) {
         button.disabled = false;
+        if (previous !== null) {
+          if (err?.wrong) {
+            const count = failCount();
+            if (count >= MAX_FAIL) return wipe(tried);
+            error.textContent = 'Kod yanlış. Kalan deneme: ' + (MAX_FAIL - count) + '. Kodunu unuttuysan bilgisayardaki QR kodunu yeniden okut.';
+            return;
+          }
+          setFails(previous);
+        }
         error.textContent = setup ? 'Kaydedilemedi. Tarayıcı depolamasını kontrol et ve tekrar dene.' :
           legacy ? 'Eski parola yanlış veya kayıt bozuk.' : 'Kod yanlış veya kayıt açılamadı. Tekrar dene ya da bilgisayardaki QR kodunu yeniden okut.';
         return;
       }
+      setFails(0);
       pending = null;
       session = new AbortController();
       runPhone(doc, win, el, root, lock, pair, setup, session.signal, device, held);
@@ -567,7 +626,8 @@ function baslat(doc, win, getDeviceKey = deviceKey) {
       el('form', {class: 'form', onsubmit: submit}, el('label', {}, legacy ? 'Mevcut parola' : '4 haneli PIN', pass),
         setup ? el('label', {}, 'Kodu tekrar gir', repeat) : null, error, button), heldNotice())));
   }
-  promptCode();
+  if (!pending && pinRecord && failCount() >= MAX_FAIL) wipe(raw);
+  else promptCode();
   if (win.navigator.serviceWorker && win.location.protocol === 'https:') win.navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
@@ -803,7 +863,7 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
       el('button', {class: 'ikincil kucuk', text: 'Eşleştirmeyi kaldır', onclick: () => {
         if (!win.confirm('Bu telefondaki eşleştirme ve son bilgiler silinsin mi? Gönderilmemiş değişiklikler de silinir.')) return;
         held.clear();
-        for (const k of [PAIR_KEY, STATE_KEY, OUTBOX_KEY, ...itemNames(store)]) { try { store.removeItem(k); } catch { /* yok */ } }
+        for (const k of [PAIR_KEY, STATE_KEY, FAIL_KEY, OUTBOX_KEY, ...itemNames(store)]) { try { store.removeItem(k); } catch { /* yok */ } }
         win.location.reload();
       }}));
   }
@@ -828,7 +888,7 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
   signal.addEventListener('abort', () => { win.clearInterval(interval); key.fill(0); });
 }
 
-return Object.freeze({REPO, PAIR_KEY, STATE_KEY, OUTBOX_KEY, ITEM_PREFIX, readPairing, money, changeId, outboxStore, pruneOutbox, overlay, validSnapshot, baslat});
+return Object.freeze({REPO, PAIR_KEY, STATE_KEY, OUTBOX_KEY, ITEM_PREFIX, FAIL_KEY, readPairing, money, changeId, outboxStore, pruneOutbox, overlay, validSnapshot, baslat});
 })();
 if (typeof document !== 'undefined') __m["app/telefon/telefon.mjs"].baslat(document, window);
 </script>
