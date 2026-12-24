@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#0d0e11">
-<meta name="irkinne-derleme" content="sha256:2bb03458ea84c4da">
+<meta name="irkinne-derleme" content="sha256:6cd9012d089643c1">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="simge-192.png">
 <link rel="apple-touch-icon" href="simge-192.png">
@@ -17,13 +17,23 @@
   --accent:#e0465c;--accent-soft:rgba(224,70,92,.14);--red:#ff6b7f;--good:#5fd39a;--warn:#f5b85a;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
-main{max-width:640px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 14px 40px}
+main{max-width:640px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 14px calc(96px + env(safe-area-inset-bottom))}
 .ust{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin-bottom:8px}
 .ust .tam{flex-basis:100%;margin:0}
 .marka{display:flex;align-items:center;gap:10px}
 .marka strong{letter-spacing:.12em}
 .logo{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;font-weight:800;color:#fff;background:var(--accent)}
-.sekmeler{display:flex;gap:6px;margin:10px 0 14px;position:sticky;top:0;background:var(--bg);padding:6px 0;z-index:2}
+.sekmeler{display:flex;gap:6px;position:fixed;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;background:var(--bg);border-top:1px solid var(--line);padding:8px 14px calc(8px + env(safe-area-inset-bottom));z-index:2}
+.ustarac{display:flex;gap:8px}.zil{position:relative;display:grid;place-items:center}
+.zilikon{width:20px;height:20px;background:currentColor;-webkit-mask:var(--zil) center/contain no-repeat;mask:var(--zil) center/contain no-repeat;
+  --zil:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2a6 6 0 0 0-6 6v5l-2 3v1h16v-1l-2-3V8a6 6 0 0 0-6-6zm-2 17a2 2 0 0 0 4 0z'/%3E%3C/svg%3E")}
+.zil .rozet{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--accent);color:#fff;font-size:12px;line-height:20px;font-weight:700}
+.dur{display:flex;flex-direction:column;gap:6px;background:var(--accent-soft);border:1px solid var(--accent);border-radius:12px;padding:12px 14px;margin:10px 0 14px}
+.kart.genis{grid-column:1/-1}.satir.okundu{opacity:.65}.tarih{white-space:nowrap}
+button.buyuk{width:100%;margin:6px 0 14px;padding:12px}button.tehlike{width:100%;padding:8px;font-size:14px;background:transparent;border:1px solid var(--red);color:var(--red)}
+.durkutu{margin:0 0 14px}
+.ikiz{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ikiz button.secili{background:var(--accent-soft);border:1px solid var(--accent);color:var(--ink)}
+.not{font-size:13px;margin:0 0 14px}.form+.not{margin:12px 0 0}.iki button{flex:none}
 .sekmeler button{flex:1;padding:10px 6px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--muted);font:inherit;font-weight:600}
 .sekmeler button.secili{background:var(--accent-soft);color:var(--ink);border-color:var(--accent)}
 .kartlar{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:14px}
@@ -57,7 +67,8 @@ select,input{width:100%;padding:10px;border-radius:10px;border:1px solid var(--l
 .form fieldset{border:1px solid var(--line);border-radius:10px;padding:8px 12px}
 .form legend{color:var(--muted);font-size:14px}
 .gizli{display:none!important}
-footer{margin-top:24px;text-align:center}
+footer{margin-top:24px;display:flex;justify-content:center;gap:8px}
+.form [role=alert]{margin:0}.form [role=alert]:empty{display:none}
 </style>
 </head>
 <body>
@@ -248,14 +259,215 @@ async function unlock(raw, password, device) {
 
 return Object.freeze({validPair, deviceKey, outboxKey, boxMark, protect, unlock});
 })();
+// ── app/telefon/bolumler.mjs
+__m["app/telefon/bolumler.mjs"] = (() => {
+
+// Telefon ekranının Görev, Para, bildirim ve acil durdurma bölümleri (PART 08). Veri yok; hepsi kilitli özetten gelir.
+// Kullanıcı metni her zaman textContent ile yazılır.
+
+const SEEN_KEY = 'irkinne-telefon-okundu-v1';
+// Bu türler bilgisayarda yeni sürüm ister. Eski bilgisayar tanımadığı işi sileceği için ona gönderilmez, telefonda bekler.
+const NEEDS = Object.freeze({gorev: 'gorev', 'gorev-bitti': 'gorev', para: 'para', 'geri-al': 'para', durdur: 'durdur', baslat: 'durdur'});
+const URGENT = ['geri-al', 'durdur', 'baslat'];
+const UPDATE_TEXT = 'Bu bölüm için bilgisayardaki uygulamayı güncelle.';
+
+const supports = (snap, feature) => Array.isArray(snap?.features) && snap.features.includes(feature);
+const sendable = (snap, change) => !Object.hasOwn(NEEDS, change.type) || supports(snap, NEEDS[change.type]);
+const cancellable = change => Object.hasOwn(NEEDS, change.type);
+// Acil işler kutu listesinde öne geçsin diye kimlikleri '--' ile başlar; bilgisayar bir turda en çok 30 dosya alır.
+const isUrgent = change => URGENT.includes(change.type);
+
+// Özetin ayı telefonun ayından farklıysa (bilgisayar yeni ayda açılmadı) "Bu ay" yanıltır; ayın adı yazılır.
+function monthName(month, today) {
+  if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month === today.slice(0, 7)) return 'Bu ay';
+  const name = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'][Number(month.slice(5)) - 1];
+  return month.slice(0, 4) === today.slice(0, 4) ? name : name + ' ' + month.slice(0, 4);
+}
+
+// "1250", "1250,50", "1.250,50" → kuruş; anlaşılmazsa null.
+function parseMoney(text) {
+  let t = String(text ?? '').replace(/₺|TL|\s/gi, '');
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(t)) t = t.replace(/\./g, '');
+  const m = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(t);
+  if (!m) return null;
+  const cents = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
+  return cents > 0 ? cents : null;
+}
+
+// Bilgisayardan gelen bildirimler ve işlenmeyen kayıtlar tek listede. Bozuk satır atlanır.
+function noticeRows(snap) {
+  const rows = (Array.isArray(snap?.notices) ? snap.notices : [])
+    .filter(n => typeof n?.kind === 'string' && typeof n.text === 'string' && Number.isSafeInteger(n.count))
+    .map(n => ({key: n.kind, day: String(n.day ?? ''), count: n.count, text: n.text}));
+  const failed = (Array.isArray(snap?.rejected) ? snap.rejected : []).filter(r => typeof r?.id === 'string' && typeof r.error === 'string')
+    .map(r => ({key: 'red:' + r.id, day: String(r.day ?? ''), count: 1, text: (r.label || 'Telefon değişikliği') + ' işlenmedi. ' + r.error}));
+  return [...rows, ...failed.reverse()];
+}
+
+function readSeen(raw) {
+  const clean = v => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v)
+    .filter(([, x]) => x && typeof x.day === 'string' && Number.isSafeInteger(x.count))) : {};
+  try { const v = JSON.parse(raw ?? '{}'); return {read: clean(v?.read), shown: clean(v?.shown)}; } catch { return {read: {}, shown: {}}; }
+}
+// Aynı gün aynı sayı bir kez bildirilir; sayı artarsa ya da gün değişirse yeniden okunmamış olur.
+const isNew = (row, marks) => !Object.hasOwn(marks, row.key) || marks[row.key].day !== row.day || row.count > marks[row.key].count;
+const unread = (rows, seen) => rows.filter(r => isNew(r, seen.read));
+const unshown = (rows, seen) => unread(rows, seen).filter(r => isNew(r, seen.shown));
+// Listede kalmayan işaret düşer; sayı azaldıysa işaret de azalır, sonraki artış yeniden görünür.
+function pruneSeen(seen, rows) {
+  const trim = marks => Object.fromEntries(rows.filter(r => Object.hasOwn(marks, r.key))
+    .map(r => [r.key, {day: marks[r.key].day, count: Math.min(marks[r.key].count, r.count)}]));
+  return {read: trim(seen.read), shown: trim(seen.shown)};
+}
+const markSeen = (marks, rows) => ({...marks, ...Object.fromEntries(rows.map(r => [r.key, {day: r.day, count: r.count}]))});
+
+// Bekleyen durdurma/başlatma isteği dahil güncel durum. ref: yeniden başlatmanın açacağı durdurma.
+function stopView(snap, list) {
+  const last = list.filter(x => x.change.type === 'durdur' || x.change.type === 'baslat').at(-1) ?? null;
+  const stops = list.filter(x => x.change.type === 'durdur');
+  const on = snap?.stop?.on === true;
+  return {on, at: snap?.stop?.at ?? '', held: snap?.stop?.held ?? 0, waiting: last,
+    broken: snap?.stop?.broken === true, ref: stops.length ? stops.at(-1).change.at : on ? String(snap.stop.at ?? '') : ''};
+}
+
+// ctx: {el, win, snap(), list(), queue(change), cancel(item), money, fmtTime, fmtDay, localDay, redraw(), say(metin)}
+function sections(ctx) {
+  const {el, win, money, fmtTime, fmtDay, localDay} = ctx;
+  // Yazılanlar ekran yeniden çizilse de kalır.
+  let task = {}, cash = {mode: 'expense'};
+  const outdated = () => el('div', {class: 'kutu'}, el('p', {class: 'uyari', text: UPDATE_TEXT}));
+  const where = x => x.sent ? 'kutuda, bilgisayar bekleniyor' : sendable(ctx.snap(), x.change) ? 'telefonda, gönderilmedi' : 'bilgisayardaki uygulama güncellenince gönderilir';
+  const undo = x => el('button', {class: 'ikincil kucuk', text: 'Geri al', 'aria-label': 'Geri al: ' + (x.change.title ?? money(x.change.amount)), onclick: () => ctx.cancel(x)});
+  const waitingUndo = type => ctx.list().filter(x => x.change.type === 'geri-al' && x.change.of === type).map(x =>
+    el('div', {class: 'satir'}, el('small', {text: 'Bir kayıt geri alınıyor · ' + where(x)})));
+  const input = (draft, name, props) => el('input', {...props, value: draft[name] ?? props.value, oninput: e => { draft[name] = e.target.value; }, onchange: e => { draft[name] = e.target.value; }});
+
+  function taskView() {
+    const snap = ctx.snap(), list = ctx.list();
+    if (!supports(snap, 'gorev')) return outdated();
+    const today = localDay();
+    const added = list.filter(x => x.change.type === 'gorev');
+    const closing = new Map(list.filter(x => x.change.type === 'gorev-bitti').map(x => [x.change.task, x]));
+    const error = el('p', {class: 'kirmizi', role: 'alert'});
+    const form = el('form', {class: 'form', onsubmit: e => {
+      e.preventDefault();
+      const title = String(task.title ?? '').trim();
+      if (!title) { error.textContent = 'Görevi yaz.'; return; }
+      // Tarihe dokunulmadıysa basıldığı gün.
+      const date = task.date ?? localDay();
+      if (!/^20\d{2}-\d{2}-\d{2}$/.test(date)) { error.textContent = 'Tarihi seç.'; return; }
+      const change = {type: 'gorev', title, date};
+      task = {};
+      ctx.queue(change, 'Görev kaydedildi. Bilgisayar açılınca İş görevleri’ne işlenecek.');
+    }},
+    el('label', {}, 'Görev', input(task, 'title', {maxlength: 120, autocomplete: 'off', placeholder: 'Ör. Kargoyu ara'})),
+    el('label', {}, 'Tarih', input(task, 'date', {type: 'date', value: today})), error,
+    el('button', {type: 'submit', text: 'Görev ekle'}));
+    const rows = (Array.isArray(snap.tasks) ? snap.tasks : []).map(t => {
+      const done = closing.get(t.id);
+      return el('div', {class: 'satir' + (done ? ' kapandi' : '')},
+        el('div', {class: 'iki'}, el('strong', {text: t.title}),
+          el('span', {class: 'tarih ' + (!done && t.date < today ? 'kirmizi' : 'soluk'), text: t.date === today ? 'Bugün' : fmtDay(t.date)})),
+        el('div', {class: 'iki'}, el('small', {text: done ? 'Tamamlandı · ' + where(done) : t.date < today ? 'Gecikti' : t.state === 'doing' ? 'Devam ediyor' : 'Açık'}),
+          done ? el('button', {class: 'ikincil kucuk', text: 'Geri al', 'aria-label': 'Geri al: ' + t.title, onclick: () => ctx.cancel(done)})
+            : el('button', {class: 'ikincil kucuk', text: 'Tamamlandı', 'aria-label': 'Tamamlandı: ' + t.title, onclick: () => ctx.queue({type: 'gorev-bitti', task: t.id, date: localDay()})})));
+    });
+    const more = (snap.taskCount ?? rows.length) - rows.length;
+    return el('section', {},
+      el('div', {class: 'kutu'}, el('h2', {text: 'Yeni görev'}), form),
+      added.length || waitingUndo('gorev').length ? el('div', {class: 'kutu'}, el('h2', {text: 'Bilgisayarı bekleyenler'}),
+        added.map(x => el('div', {class: 'satir'}, el('div', {class: 'iki'}, el('strong', {text: x.change.title}), undo(x)),
+          el('small', {text: fmtDay(x.change.date) + ' · ' + where(x)}))), waitingUndo('gorev')) : null,
+      el('div', {class: 'kutu'}, el('h2', {text: 'Açık görevler'}), rows.length ? rows : el('p', {class: 'soluk', text: 'Açık görev yok.'}),
+        more > 0 ? el('p', {class: 'soluk', text: more + ' görev daha var; bilgisayardan bak.'}) : null));
+  }
+
+  function moneyView() {
+    const snap = ctx.snap();
+    if (!supports(snap, 'para') || !snap.money) return outdated();
+    const m = snap.money, today = localDay();
+    const added = ctx.list().filter(x => x.change.type === 'para');
+    const categories = (Array.isArray(m.categories) ? m.categories : []);
+    const nameOf = id => categories.find(c => c.id === id)?.name ?? '';
+    const error = el('p', {class: 'kirmizi', role: 'alert'});
+    const mode = (key, text) => el('button', {type: 'button', class: cash.mode === key ? 'secili' : 'ikincil', 'aria-pressed': cash.mode === key ? 'true' : 'false',
+      text, onclick: () => { cash.mode = key; cash.category = ''; ctx.redraw(); }});
+    const form = el('form', {class: 'form', onsubmit: e => {
+      e.preventDefault();
+      const amount = parseMoney(cash.amount);
+      if (amount === null) { error.textContent = 'Tutarı 1250,50 gibi yaz.'; return; }
+      const date = cash.date ?? localDay();
+      if (!/^20\d{2}-\d{2}-\d{2}$/.test(date)) { error.textContent = 'Tarihi seç.'; return; }
+      const change = {type: 'para', mode: cash.mode, amount, category: cash.category ?? '', date, note: String(cash.note ?? '').trim()};
+      cash = {mode: cash.mode};
+      ctx.queue(change, (change.mode === 'income' ? 'Gelir ' : 'Gider ') + money(amount) + ' kaydedildi. Yanlışsa aşağıdan geri al.');
+    }},
+    el('div', {class: 'ikiz', role: 'group', 'aria-label': 'Tür'}, mode('expense', 'Gider'), mode('income', 'Gelir')),
+    el('label', {}, 'Tutar (₺)', input(cash, 'amount', {inputmode: 'decimal', autocomplete: 'off', maxlength: 16, placeholder: 'Ör. 250'})),
+    el('label', {}, 'Kategori', el('select', {onchange: e => { cash.category = e.target.value; }},
+      el('option', {value: '', text: 'Kategorisiz'}),
+      categories.filter(c => c.mode === cash.mode).map(c => el('option', {value: c.id, text: c.name, selected: cash.category === c.id})))),
+    el('label', {}, 'Tarih', input(cash, 'date', {type: 'date', max: today, value: today})),
+    el('label', {}, 'Kısa not', input(cash, 'note', {maxlength: 120, autocomplete: 'off', placeholder: 'Ör. Kargo ücreti'})), error,
+    el('button', {type: 'submit', text: 'Kaydet'}));
+    const card = (label, value, bad) => el('div', {class: 'kart' + (bad ? ' kotu' : '')}, el('span', {text: label}), el('strong', {text: money(value)}));
+    const undoing = waitingUndo('para'), period = monthName(snap.month, today);
+    return el('section', {},
+      el('div', {class: 'kartlar'}, card(period + ' gelir', m.income), card(period + ' gider', m.expense),
+        el('div', {class: 'kart genis' + (m.net < 0 ? ' kotu' : '')}, el('span', {text: period + ' kalan'}), el('strong', {text: money(m.net)}))),
+      el('p', {class: 'soluk not', text: 'Bilgisayardaki Gelir / gider kayıtlarından. Sipariş tahsilatı Bugün sekmesinde.'}),
+      added.length || undoing.length ? el('div', {class: 'kutu'}, el('h2', {text: 'Bilgisayarı bekleyenler'}),
+        added.map(x => el('div', {class: 'satir'},
+          el('div', {class: 'iki'}, el('strong', {text: (x.change.mode === 'income' ? 'Gelir ' : 'Gider ') + money(x.change.amount)}), undo(x)),
+          el('small', {text: [nameOf(x.change.category), x.change.note, fmtDay(x.change.date), where(x)].filter(Boolean).join(' · ')}))), undoing) : null,
+      el('div', {class: 'kutu'}, el('h2', {text: 'Gelir / gider ekle'}), form,
+        el('p', {class: 'soluk not', text: 'Yalnız kayıt tutar, para göndermez. Bilgisayara işlendikten sonra düzeltme bilgisayardan yapılır.'})));
+  }
+
+  // Her sekmenin üstünde: durdurulmuşsa ya da istek yoldaysa.
+  function stopStrip() {
+    const v = stopView(ctx.snap(), ctx.list()), w = v.waiting;
+    if (!v.on && !w) return null;
+    const going = w ? (w.change.type === 'durdur' ? 'Durdurma' : 'Yeniden başlatma') + ' isteği: ' + where(w) + '.' : '';
+    return el('div', {class: 'dur', role: 'status'},
+      el('strong', {text: v.on ? v.broken ? 'Bilgisayardaki durdurma kaydı okunamadı; güvenlik için durduruldu' : 'Bilgisayardaki otomatik işler durduruldu' : 'Bilgisayar henüz durmadı'}),
+      el('small', {text: [v.on ? (v.at ? fmtTime(v.at) : 'Zamanı bilinmiyor') + (v.held ? ' · ' + v.held + ' Todoist/Excel işi sırada' : '') : '', going].filter(Boolean).join(' · ')}),
+      w?.change.type === 'baslat' ? null : el('button', {class: 'ikincil', text: 'Yeniden başlat', onclick: () => {
+        if (!win.confirm('Bilgisayardaki otomatik işler yeniden başlatılsın mı? Sırada bekleyen Todoist ve Excel işleri yapılır.')) return;
+        // Durdurma hiç gönderilmediyse yalnız o istek silinir.
+        if (w && !w.tried && !w.sent) return ctx.cancel(w);
+        ctx.queue({type: 'baslat', stop: v.ref});
+      }}));
+  }
+
+  function stopBox() {
+    if (!supports(ctx.snap(), 'durdur')) return el('p', {class: 'soluk not', text: 'Acil durdurma: ' + UPDATE_TEXT});
+    const v = stopView(ctx.snap(), ctx.list());
+    if (v.waiting?.change.type === 'durdur' || (v.on && !v.waiting)) return null;
+    return el('div', {class: 'durkutu'},
+      el('button', {class: 'tehlike', text: 'Bilgisayardaki otomatik işleri durdur', onclick: () => {
+        if (win.confirm('Bilgisayardaki otomatik işler durdurulsun mu?\n\n' +
+          'Durur: danışman istekleri, Instagram’dan mesaj gönderimi, kasaya yazım, Todoist ve Excel.\n' +
+          'Todoist ve Excel işleri sırada bekler. Danışman isteğini ve Instagram mesajını sonra bilgisayardan yeniden gönderirsin.\n' +
+          'Sürer: Shopier siparişlerini alma, Instagram mesajlarını okuma, içerik merkezi, telefon eşitlemesi.')) ctx.queue({type: 'durdur'});
+      }}));
+  }
+
+  return {taskView, moneyView, stopStrip, stopBox, outdated};
+}
+
+return Object.freeze({SEEN_KEY, UPDATE_TEXT, supports, sendable, cancellable, isUrgent, monthName, parseMoney, noticeRows, readSeen, unread, unshown, pruneSeen, markSeen, stopView, sections});
+})();
 // ── app/telefon/telefon.mjs
 __m["app/telefon/telefon.mjs"] = (() => {
 const {sealBox, openBox, keyFromText, toBase64} = __m["app/mobil/kutu.mjs"];
 const {validPair, protect, unlock, deviceKey, outboxKey, boxMark} = __m["app/telefon/kilit.mjs"];
+const {SEEN_KEY, monthName, sections, sendable, cancellable, isUrgent, noticeRows, readSeen, pruneSeen, markSeen, unread, unshown} = __m["app/telefon/bolumler.mjs"];
 // IRKINNE telefon ekranı (PART 08). GitHub Pages'te durur; içinde veri yoktur.
 // Eşleştirme: bilgisayardaki QR bağlantısı #k=<kutu anahtarı>&t=<GitHub anahtarı> taşır; parça sunucuya gitmez,
 // adres çubuğundan silinir ve açılış kodu ve tarayıcı anahtarı ile şifrelenerek saklanır. Veri yalnız gizli "irkinne-kutu" deposundan gelir ve oraya gider,
 // iki yönde de kutu.mjs ile kilitli. Kullanıcı metni her zaman textContent ile yazılır.
+
 
 
 
@@ -271,6 +483,7 @@ const FAIL_KEY = 'irkinne-telefon-yanlis-v1';
 const MAX_FAIL = 5;
 const NAME = /^[a-z0-9_.]{1,30}$/;
 const MAX_OUTBOX = 200;
+const FETCH_WAIT = 20000;
 
 // #k=...&t=... → {k, t} ya da null.
 function readPairing(hash) {
@@ -305,6 +518,8 @@ function outboxStore(store, secretPromise, held) {
   let list = [], broken = 0, chain = Promise.resolve();
   const serial = job => (chain = chain.then(job).catch(() => {}));
   const read = name => { try { return store.getItem(name); } catch { return null; } };
+  // Gönderimi denenmiş kimlikler: liste depodan yeniden okununca da işaret yeni nesneye geçer.
+  const tried = new Set();
 
   async function openItem(name) {
     try {
@@ -317,7 +532,7 @@ function outboxStore(store, secretPromise, held) {
   async function writeItem(item, onlyExisting = false) {
     try {
       const secret = await secretPromise;
-      const record = {id: item.id, sent: item.sent === true, change: item.change, ...(item.box ? {box: item.box} : {})};
+      const record = {id: item.id, sent: item.sent === true, change: item.change, ...(item.box ? {box: item.box} : {}), ...(item.tried ? {tried: true} : {})};
       const text = await sealBox(record, secret, 'bekleyen');
       const name = ITEM_PREFIX + item.id;
       if (onlyExisting && store.getItem(name) === null) return true;
@@ -372,6 +587,7 @@ function outboxStore(store, secretPromise, held) {
     for (const x of old.list ?? []) if (validItem(x) && !found.has(x.id)) found.set(x.id, x);
     for (const [id, x] of held) found.set(id, x);
     broken = bad + old.bad;
+    for (const x of found.values()) if (tried.has(x.id)) x.tried = true;
     list = [...found.values()].sort((a, b) => String(a.change.at).localeCompare(String(b.change.at)));
   }
 
@@ -421,6 +637,15 @@ function outboxStore(store, secretPromise, held) {
       return persist(item.id).then(() => !item.failed);
     },
     retry() { for (const id of held.keys()) persist(id); },
+    // Gönderim denenmeden önce yazılır: yanıt gelmese de dosya kutuya ulaşmış olabilir, geri alma bunu bilmeli.
+    markTried(item) {
+      if (item.tried) return Promise.resolve();
+      tried.add(item.id);
+      for (const x of [item, ...list]) if (x.id === item.id) x.tried = true;
+      return serial(() => held.has(item.id) ? undefined : writeItem(item, true));
+    },
+    // Başka sekmede geri alınmış kayıt depoda kalmaz; bu sekmenin eski listesinde dursa da gönderilmez.
+    exists: id => list.some(x => x.id === id) && (held.has(id) || read(ITEM_PREFIX + id) !== null || !!legacy().list?.some(x => x?.id === id)),
     markSent(item, mark) { setSent(item, true, mark); },
     // Başka kutu anahtarıyla gönderilmiş (ya da hangisiyle gönderildiği bilinmeyen) kayıtlar.
     stale: mark => list.filter(x => x.sent && x.box !== mark),
@@ -529,7 +754,7 @@ function baslat(doc, win, getDeviceKey = deviceKey) {
     raw = null;
     pending = null;
     legacy = oldRecord = false;
-    message('5 kez yanlış kod girildi, bu telefondaki eşleştirme silindi. Bilgisayarda IRKINNE OS → Ayarlar → Telefon eşitleme → QR kodunu göster ve kamerayla okut. Bekleyen siparişler silinmedi.');
+    message('5 kez yanlış kod girildi, bu telefondaki eşleştirme silindi. Bilgisayarda IRKINNE OS → Ayarlar → Telefon eşitleme → QR kodunu göster ve kamerayla okut. Bekleyen işler silinmedi.');
   }
   function lock() {
     attempt++;
@@ -643,10 +868,20 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
 
   async function gh(method, path, {accept = 'application/vnd.github+json', body} = {}) {
     if (!active()) throw new Error('Telefon kilitli.');
-    const res = await win.fetch(API + path, {signal, method, cache: 'no-store', headers: {
-      Authorization: 'Bearer ' + pair.t, Accept: accept, 'X-GitHub-Api-Version': '2022-11-28',
-      ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
-    return res;
+    // Yanıt gelmeyen istek 20 saniyede bırakılır: arkasındaki acil iş (durdurma) beklemesin.
+    const stop = new AbortController(), abort = () => stop.abort();
+    let late = false;
+    signal.addEventListener('abort', abort, {once: true});
+    const timer = setTimeout(() => { late = true; stop.abort(); }, FETCH_WAIT);
+    try {
+      const res = await win.fetch(API + path, {signal: stop.signal, method, cache: 'no-store', headers: {
+        Authorization: 'Bearer ' + pair.t, Accept: accept, 'X-GitHub-Api-Version': '2022-11-28',
+        ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+      const text = res.ok && !body ? await res.text() : '';
+      return {ok: res.ok, status: res.status, text};
+    } catch (e) {
+      throw late ? new TypeError('zaman aşımı') : e;
+    } finally { clearTimeout(timer); }
   }
   const problem = code => code === 401 ? 'GitHub anahtarı geçersiz ya da süresi dolmuş. Bilgisayarda QR kodunu yeniden okut.'
     : code === 403 || code === 429 ? 'GitHub izin vermedi ya da çok sık istek yapıldı. Biraz sonra yenile.'
@@ -661,7 +896,7 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
   async function fetchSnapshot() {
     const res = await gh('GET', 'durum.json', {accept: 'application/vnd.github.raw+json'});
     if (!res.ok) return {res};
-    const text = await res.text();
+    const text = res.text;
     const s = await openBox(text, key, 'durum');
     if (!validSnapshot(s)) throw new Error('Özet tanınmadı.');
     return {res, text, s};
@@ -681,8 +916,15 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
 
   async function sendOutbox() {
     let failed = '';
-    for (const item of outbox.list.filter(x => !x.sent)) {
+    // Acil işler önce; bilgisayardaki eski sürümün tanımayacağı işler telefonda bekler.
+    const ready = outbox.list.filter(x => !x.sent && sendable(snap, x.change));
+    for (const item of [...ready.filter(x => isUrgent(x.change)), ...ready.filter(x => !isUrgent(x.change))]) {
       try {
+        if (cancellable(item.change)) {
+          await outbox.markTried(item);
+          // Sıra beklerken geri alındıysa gönderilmez.
+          if (!outbox.exists(item.id)) continue;
+        }
         const text = await sealBox(item.change, key, 'degisiklik');
         const res = await gh('PUT', 'degisiklik/' + item.id + '.json', {body: {message: 'telefon', content: toBase64(new TextEncoder().encode(text))}});
         // 422: dosya zaten var, yani daha önce gönderilmiş.
@@ -707,10 +949,16 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
       const {res, text, s} = await fetchSnapshot();
       if (res.ok) {
         if (!active()) return;
-        snap = s;
-        write(STATE_KEY, text);
-        const keep = new Set(pruneOutbox(outbox.list, s.applied, Date.now()).map(x => x.id));
-        outbox.remove(outbox.list.filter(x => !keep.has(x.id)).map(x => x.id));
+        // Kutuya eski bir özet geri konmuş olabilir: elimizdekinden eskisi gösterilmez ve bekleyenleri silmez.
+        if (snap && Date.parse(s.at) < Date.parse(snap.at)) {
+          msg = 'Kutudaki bilgi bu telefondakinden eski; kullanılmadı. Bilgisayarda IRKINNE OS → Ayarlar → Telefon eşitleme → Şimdi eşitle de. Sürerse eşleştirmeyi kaldırıp QR kodunu yeniden okut.';
+        } else {
+          snap = s;
+          write(STATE_KEY, text);
+          announce();
+          const keep = new Set(pruneOutbox(outbox.list, s.applied, Date.now()).map(x => x.id));
+          outbox.remove(outbox.list.filter(x => !keep.has(x.id)).map(x => x.id));
+        }
       } else msg = msg || problem(res.status);
     } catch (e) {
       msg = msg || (e instanceof TypeError ? 'İnternet yok; son alınan bilgiler gösteriliyor.' : e.message);
@@ -718,7 +966,8 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
     if (!active()) return;
     busy = false; status = msg; lastFetch = Date.now();
     const after = read(STATE_KEY) + '|' + JSON.stringify(outbox.list.map(x => [x.id, x.sent])) + '|' + status;
-    if (manual) draw(); else if (after !== before) drawSoft();
+    // Gün değiştiyse "bugün"e bağlı yerler de yenilenir.
+    if (manual) draw(); else if (after !== before || drawnDay !== localDay()) drawSoft();
   }
 
   // Arka plan yenilemesi: biri bir alana yazarken ya da seçim kutusu açıkken ekran silinmesin; yalnız üst bilgi güncellenir,
@@ -740,13 +989,63 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
     if (outbox.list.length || Date.now() - lastFetch > 60000) refresh(false);
   }
 
-  function queue(change) {
+  let lastAt = 0, drawnDay = '';
+  function queue(change, said = '') {
     if (!active()) return Promise.resolve(false);
-    const id = changeId(win.crypto.getRandomValues(new Uint8Array(16)));
-    const saved = outbox.add({id, sent: false, change: {schema: 'irkinne.telefon.degisiklik', version: 1, id, at: new Date().toISOString(), ...change}});
+    const id = (isUrgent(change) ? '--' : '') + changeId(win.crypto.getRandomValues(new Uint8Array(16)));
+    if (said) notice = said;
+    // Aynı anda basılan işler de basıldıkları sırayla işlenir.
+    lastAt = Math.max(Date.now(), lastAt + 1);
+    const saved = outbox.add({id, sent: false, change: {schema: 'irkinne.telefon.degisiklik', version: 1, id, at: new Date(lastAt).toISOString(), ...change}});
     draw();
     refresh();
     return saved.then(ok => { if (!ok && active()) drawSoft(); return ok; });
+  }
+
+  // Hiç gönderilmemiş kayıt telefondan silinir. Kutuya gitmiş olabilecek kayıt için bilgisayara "geri al" gider;
+  // bilgisayar kaydı daha işlemediyse hiç işlemez, işlediyse bunu bildirimde söyler.
+  function cancel(old) {
+    const item = outbox.list.find(x => x.id === old.id);
+    if (!item) { notice = 'Kayıt bilgisayara işlenmiş; düzeltmeyi bilgisayardan yap.'; draw(); return; }
+    outbox.remove([item.id]);
+    if (item.sent || item.tried) queue({type: 'geri-al', target: item.id, of: item.change.type}, 'Geri alma isteği kaydedildi.');
+    else { notice = 'Geri alındı.'; draw(); }
+  }
+
+  // ---- Bildirimler: yalnız uygulama içinde. İzin verildiyse ekran açıkken telefonun kendi uyarısı da çıkar.
+  let seen = {read: {}, shown: {}};
+  const newKeys = new Set();
+  const saveSeen = () => write(SEEN_KEY, JSON.stringify(seen));
+  function loadSeen() {
+    const old = readSeen(read(SEEN_KEY));
+    seen = pruneSeen(old, noticeRows(snap));
+    if (JSON.stringify(old) !== JSON.stringify(seen)) saveSeen();
+  }
+  function announce() {
+    loadSeen();
+    const news = unshown(noticeRows(snap), seen);
+    if (!news.length || tab === 'bildirim' || doc.visibilityState === 'hidden' || win.Notification?.permission !== 'granted') return;
+    seen.shown = markSeen(seen.shown, news);
+    saveSeen();
+    // Uyarı kilit ekranında da görünebilir: kayıt adı ve tutar yazılmaz.
+    const body = [...new Set(news.map(r => r.key.startsWith('red:') ? 'Telefondan gönderilen bir kayıt işlenmedi.' : r.text))].join(' ');
+    Promise.resolve(win.navigator.serviceWorker?.getRegistration?.())
+      .then(reg => reg?.showNotification('IRKINNE', {body, tag: 'irkinne', icon: 'simge-192.png'})).catch(() => {});
+  }
+  function noticeView() {
+    const rows = noticeRows(snap), news = unread(rows, seen);
+    if (news.length) {
+      for (const r of news) newKeys.add(r.key);
+      seen.read = markSeen(seen.read, news);
+      saveSeen();
+    }
+    return el('section', {}, el('div', {class: 'kutu'}, el('h2', {text: 'Bildirimler'}),
+      rows.length ? rows.map(r => el('div', {class: 'satir' + (newKeys.has(r.key) ? '' : ' okundu')}, el('div', {class: 'iki'}, el('span', {text: r.text}),
+        el('small', {class: newKeys.has(r.key) ? 'kirmizi' : 'soluk', text: newKeys.has(r.key) ? 'Yeni' : '✓ Okundu'})))) : el('p', {class: 'soluk', text: 'Bildirim yok.'}),
+      Array.isArray(snap.notices) ? null : el('p', {class: 'soluk', text: 'Bildirimler için bilgisayardaki uygulamayı güncelle.'})),
+    win.Notification?.permission === 'default' ? el('div', {class: 'kutu'},
+      el('p', {class: 'soluk', text: 'İstersen bu ekran açıkken yeni bildirimlerde telefonun kendi uyarısı da çıkar. Zorunlu değil.'}),
+      el('button', {class: 'ikincil', text: 'Uyarı göster', onclick: () => Promise.resolve(win.Notification.requestPermission()).then(draw).catch(() => {})})) : null);
   }
 
   const fmtTime = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('tr-TR', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}); };
@@ -754,12 +1053,20 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
   const label = (dict, k) => (dict && Object.hasOwn(dict, k) ? dict[k] : k);
   const localDay = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
+  const extra = sections({el, win, snap: () => snap, list: () => outbox.list, queue, cancel, money, fmtTime, fmtDay, localDay, redraw: () => draw()});
+
+  function go(k) { tab = k; notice = ''; newKeys.clear(); draw(); }
+
   function header() {
+    const news = snap ? unread(noticeRows(snap), seen).length : 0;
     const waiting = outbox.list.filter(x => !x.sent).length, sentOnly = outbox.list.filter(x => x.sent).length;
     const unsaved = outbox.list.filter(x => x.failed && !x.sent).length, broken = outbox.broken();
     return el('header', {class: 'ust'},
       el('div', {class: 'marka'}, el('span', {class: 'logo', text: 'I'}), el('strong', {text: 'IRKINNE'})),
-      el('button', {class: 'yenile', 'aria-label': 'Yenile', disabled: busy, text: busy ? '…' : '↻', onclick: refresh}),
+      el('div', {class: 'ustarac'},
+        snap ? el('button', {class: 'yenile zil', 'aria-label': 'Bildirimler' + (news ? ', ' + news + ' okunmamış' : ''), onclick: () => go(tab === 'bildirim' ? 'bugun' : 'bildirim')},
+          el('span', {class: 'zilikon', 'aria-hidden': 'true'}), news ? el('span', {class: 'rozet', text: news}) : null) : null,
+        el('button', {class: 'yenile', 'aria-label': 'Yenile', disabled: busy, text: busy ? '…' : '↻', onclick: () => refresh()})),
       el('p', {class: 'soluk tam', text: snap ? 'Bilgisayardan son bilgi: ' + fmtTime(snap.at) : 'Henüz bilgi yok.'}),
       broken ? el('p', {class: 'uyari tam', role: 'alert', text: broken + ' bekleyen kayıt bu telefonda açılamadı. Silinmedi; önce bilgisayarın eşitlenmesini bekle, sonra bilgisayardaki sipariş defterini kontrol et ve yalnız eksikse yeniden gir.'}) : null,
       unsaved ? el('p', {class: 'uyari tam', role: 'alert', text: unsaved + ' kayıt telefona yazılamadı (depolama dolu ya da kapalı olabilir). Gönderilene kadar bu sayfayı kapatma.'}) : null,
@@ -770,21 +1077,25 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
   }
 
   function tabs() {
-    const t = (k, text) => el('button', {class: tab === k ? 'secili' : null, 'aria-current': tab === k ? 'page' : null, text, onclick: () => { tab = k; notice = ''; draw(); }});
-    return el('nav', {class: 'sekmeler'}, t('bugun', 'Siparişler'), t('satis', 'Satışlar'), t('yeni', '+ Sipariş'));
+    const t = (k, text) => el('button', {class: tab === k ? 'secili' : null, 'aria-current': tab === k ? 'page' : null, text, onclick: () => go(k)});
+    return el('nav', {class: 'sekmeler', 'aria-label': 'Bölümler'}, t('bugun', 'Bugün'), t('satis', 'Satış'), t('gorev', 'Görev'), t('para', 'Para'));
   }
+
+  const newOrderButton = () => el('button', {class: 'buyuk', text: '+ Sipariş', onclick: () => go('yeni')});
 
   function card(text, value, bad) {
     return el('div', {class: 'kart' + (bad ? ' kotu' : '')}, el('span', {text}), el('strong', {text: String(value)}));
   }
 
   function ordersView() {
-    const s = snap.summary, L = snap.lists;
+    const s = snap.summary, L = snap.lists, period = monthName(snap.month, localDay());
     const pending = outbox.list.filter(x => x.change.type === 'siparis');
     return el('section', {},
+      newOrderButton(),
       el('div', {class: 'kartlar'},
         card('Geciken', s.late, s.late > 0), card('Bugün teslim', s.dueToday), card('Ödeme bekleyen', s.awaiting),
-        card('Bu ay alınan', money(s.income)), card('Bekleyen tahsilat', money(s.waiting)), card('Bu ay sipariş', s.monthOrders)),
+        card(period + ' alınan', money(s.income)), card('Bekleyen tahsilat', money(s.waiting)), card(period + ' sipariş', s.monthOrders)),
+      extra.stopBox(),
       pending.length ? el('div', {class: 'kutu'}, el('h2', {text: 'Telefondan girilenler'}),
         pending.map(x => el('div', {class: 'satir'},
           el('strong', {text: x.change.order.customer || 'Müşteri yazılmadı'}),
@@ -799,7 +1110,8 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
 
   function salesView() {
     const L = snap.lists, over = overlay(outbox.list);
-    if (!snap.instagram) return el('div', {class: 'kutu'}, el('p', {class: 'soluk', text: 'Instagram bilgisi yok: bilgisayarda Instagram bağlı değil ya da mesajlar henüz alınmadı.'}));
+    if (!snap.instagram) return el('section', {}, newOrderButton(),
+      el('div', {class: 'kutu'}, el('p', {class: 'soluk', text: 'Instagram bilgisi yok: bilgisayarda Instagram bağlı değil ya da mesajlar henüz alınmadı.'})));
     const reasonSelect = (name, current) => el('select', {'aria-label': 'Neden kapanmadı', onchange: e => queue({type: 'neden', name, code: e.target.value})},
       el('option', {value: '', text: 'Neden kapanmadı?', selected: !current}),
       Object.entries(L.reasons).map(([k, v]) => el('option', {value: k, text: v, selected: current === k})));
@@ -816,6 +1128,7 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
           el('button', {class: closed ? 'ikincil' : null, text: closed ? 'Geri al' : 'Satış kapandı', onclick: () => queue({type: 'kapandi', name: r.name, value: !closed})})));
     });
     return el('section', {},
+      newOrderButton(),
       el('p', {class: 'soluk', text: 'Instagram’dan son bakış: ' + fmtTime(snap.instagram.at) + '. Kullanıcı adına basınca Instagram’da sohbet açılır.'}),
       el('div', {class: 'kutu'}, el('h2', {text: 'Kapanmamış satışlar'}), rows.length ? rows : el('p', {class: 'soluk', text: 'Kapanmamış satış yok.'})));
   }
@@ -853,7 +1166,8 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
       el('label', {}, 'Ödeme', el('select', {name: 'payment', onchange: e => paid.classList.toggle('gizli', e.target.value !== 'partial')}, opts(L.payments, 'waiting'))),
       paid,
       el('label', {}, 'Not', el('input', {name: 'note', maxlength: 200, autocomplete: 'off', placeholder: 'Telefon numarası yazma; bilgisayarda eklersin'})),
-      el('button', {type: 'submit', text: 'Siparişi kaydet'}));
+      el('button', {type: 'submit', text: 'Siparişi kaydet'}),
+      el('button', {type: 'button', class: 'ikincil', text: 'Vazgeç', onclick: () => go('bugun')}));
     return el('section', {}, el('div', {class: 'kutu'}, el('h2', {text: 'Yeni sipariş'}), form));
   }
 
@@ -863,21 +1177,23 @@ function runPhone(doc, win, el, root, lock, pair, fresh, signal, device, held) {
       el('button', {class: 'ikincil kucuk', text: 'Eşleştirmeyi kaldır', onclick: () => {
         if (!win.confirm('Bu telefondaki eşleştirme ve son bilgiler silinsin mi? Gönderilmemiş değişiklikler de silinir.')) return;
         held.clear();
-        for (const k of [PAIR_KEY, STATE_KEY, FAIL_KEY, OUTBOX_KEY, ...itemNames(store)]) { try { store.removeItem(k); } catch { /* yok */ } }
+        for (const k of [PAIR_KEY, STATE_KEY, FAIL_KEY, OUTBOX_KEY, SEEN_KEY, ...itemNames(store)]) { try { store.removeItem(k); } catch { /* yok */ } }
         win.location.reload();
       }}));
   }
 
   function draw() {
     if (!active()) return;
+    drawnDay = localDay();
     const body = !snap ? el('div', {class: 'kutu'}, el('p', {class: 'soluk', text: busy ? 'Bilgiler alınıyor…' : 'Bilgisayardan henüz bilgi gelmedi.'}))
-      : tab === 'satis' ? salesView() : tab === 'yeni' ? newOrderView() : ordersView();
+      : tab === 'satis' ? salesView() : tab === 'yeni' ? newOrderView() : tab === 'gorev' ? extra.taskView()
+        : tab === 'para' ? extra.moneyView() : tab === 'bildirim' ? noticeView() : ordersView();
     deferred = false;
-    root.replaceChildren(el('main', {}, header(), snap ? tabs() : null, body, footer()));
+    root.replaceChildren(el('main', {}, header(), snap ? extra.stopStrip() : null, body, footer()), ...(snap ? [tabs()] : []));
   }
 
   draw();
-  Promise.all([loadCached(), outbox.load()]).then(() => { if (active()) { draw(); refresh(); } });
+  Promise.all([loadCached(), outbox.load()]).then(() => { if (active()) { if (snap) loadSeen(); draw(); refresh(); } });
   // Başka sekme bekleyen kayıt ekler ya da silerse liste yeniden okunur.
   win.addEventListener('storage', e => {
     if (e.key === OUTBOX_KEY || e.key?.startsWith(ITEM_PREFIX)) outbox.load().then(() => { if (active()) drawSoft(); });
